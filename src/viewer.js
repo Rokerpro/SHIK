@@ -1,6 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const DEG = Math.PI / 180;
 const HIGHLIGHT = new THREE.Color("#c2410c");
@@ -24,11 +29,10 @@ function simpleMesh(p, realistic) {
 }
 
 export function createViewer(canvas, { onHover, onPick }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); // transparent: the page color shows through, untouched by tone mapping
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#f4f1ea");
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 10000);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -38,7 +42,23 @@ export function createViewer(canvas, { onHover, onPick }) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   scene.add(hemi, sun, sun.target);
-  const studio = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  let studio = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  // A photographed studio (CC0, Poly Haven) for real reflections; the synthetic room stands in until it loads.
+  new HDRLoader().load("./env/studio_small_09_1k.hdr", (hdr) => {
+    const real = pmrem.fromEquirectangular(hdr).texture;
+    hdr.dispose();
+    if (scene.environment === studio) scene.environment = real;
+    studio = real;
+  });
+
+  // Realistic mode renders through ambient occlusion: soft darkening in creases and where parts touch.
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
+  const ao = new GTAOPass(scene, camera, 1, 1);
+  ao.blendIntensity = 0.9;
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(ao);
+  composer.addPass(new OutputPass());
   // Invisible floor that only shows the model's shadow.
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 }));
   floor.rotation.x = -Math.PI / 2;
@@ -48,6 +68,7 @@ export function createViewer(canvas, { onHover, onPick }) {
   let group = new THREE.Group();
   let nodes = [];
   let explodeT = 0;
+  let useComposer = false;
   let fly = null; // camera animation target: { pos, look }
   controls.addEventListener("start", () => (fly = null)); // user takes over
 
@@ -105,9 +126,10 @@ export function createViewer(canvas, { onHover, onPick }) {
     renderer.toneMapping = realistic ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.shadowMap.enabled = realistic;
     scene.environment = realistic ? studio : null;
-    hemi.intensity = realistic ? 0.35 : 1.6;
+    hemi.intensity = realistic ? 0.15 : 1.6;
     sun.intensity = realistic ? 2.2 : 1.8;
     sun.castShadow = floor.visible = realistic;
+    useComposer = realistic;
 
     const t = explodeT;
     setExplode(1);
@@ -121,6 +143,7 @@ export function createViewer(canvas, { onHover, onPick }) {
     sun.shadow.camera.updateProjectionMatrix();
     floor.position.set(center.x, box.min.y - r * 0.02, center.z);
     floor.scale.setScalar(r * 6);
+    ao.updateGtaoMaterial({ radius: r * 0.06, thickness: r * 0.03, distanceFallOff: 1, scale: 1.2 });
     if (!keepView) {
       // Frame the fully exploded model so nothing leaves the screen when the slider moves.
       camera.position.set(1, 0.8, 1.3);
@@ -177,6 +200,8 @@ export function createViewer(canvas, { onHover, onPick }) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
   }).observe(canvas.parentElement);
 
   renderer.setAnimationLoop(() => {
@@ -186,7 +211,8 @@ export function createViewer(canvas, { onHover, onPick }) {
       if (camera.position.distanceTo(fly.pos) < 0.01) fly = null;
     }
     controls.update();
-    renderer.render(scene, camera);
+    if (useComposer) composer.render();
+    else renderer.render(scene, camera);
   });
 
   return { load, setExplode, focus };

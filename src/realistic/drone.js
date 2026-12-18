@@ -1,7 +1,7 @@
 // Realistic models for the quadcopter scene (local frames match scenes/drone.js).
 import { THREE, PI, M, plastic, see, mesh, group, rbox, cyl, ring, around, pipe, glow, pcb } from "./kit.js";
 
-const carbon = new THREE.MeshPhysicalMaterial({ color: "#1b1d21", roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+const carbon = M.carbon;
 const lensGlass = new THREE.MeshPhysicalMaterial({ color: "#0c4a6e", roughness: 0.02, clearcoat: 1, metalness: 0.5 });
 
 const motor = () =>

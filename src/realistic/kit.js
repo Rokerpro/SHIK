@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { brushed, grain, weave, fibers, noise } from "./textures.js";
 
 export { THREE };
 export const PI = Math.PI;
@@ -10,20 +11,23 @@ export const v2 = (x, y) => new THREE.Vector2(x, y);
 
 // --- materials (the viewer clones them per part, so sharing is fine) ---
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
+const machined = (color, roughness) => phys({ color, metalness: 1, roughness, bumpMap: brushed, bumpScale: 0.6, anisotropy: 0.5 });
+const cast = (color, metalness, roughness) => phys({ color, metalness, roughness, bumpMap: grain, bumpScale: 1.2 });
 export const M = {
-  steel: phys({ color: "#c4c8ce", metalness: 1, roughness: 0.28 }),
-  darkSteel: phys({ color: "#5f646b", metalness: 1, roughness: 0.45 }),
-  forged: phys({ color: "#8d939b", metalness: 1, roughness: 0.5 }),
-  aluminum: phys({ color: "#d5d8dc", metalness: 1, roughness: 0.32 }),
-  castAluminum: phys({ color: "#b9b6ae", metalness: 0.85, roughness: 0.6 }),
-  castIron: phys({ color: "#5b5f66", metalness: 0.8, roughness: 0.7 }),
-  heatTint: phys({ color: "#7d5a45", metalness: 0.85, roughness: 0.5 }),
-  rubber: new THREE.MeshStandardMaterial({ color: "#1a1a1a", roughness: 0.95 }),
+  steel: machined("#c4c8ce", 0.28),
+  darkSteel: machined("#5f646b", 0.42),
+  forged: cast("#8d939b", 1, 0.45),
+  aluminum: machined("#d5d8dc", 0.3),
+  castAluminum: cast("#b9b6ae", 0.85, 0.6),
+  castIron: cast("#5b5f66", 0.8, 0.7),
+  heatTint: cast("#7d5a45", 0.85, 0.5),
+  rubber: new THREE.MeshStandardMaterial({ color: "#1a1a1a", roughness: 0.92, bumpMap: noise, bumpScale: 1.5 }),
+  carbon: phys({ color: "#1b1d21", roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.15, bumpMap: weave, bumpScale: 1, roughnessMap: weave }),
   ceramic: phys({ color: "#f4f1ea", roughness: 0.25, clearcoat: 0.6 }),
   soot: new THREE.MeshStandardMaterial({ color: "#151515", roughness: 1 }),
 };
 export const paint = (color) => phys({ color, metalness: 0.3, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.15 });
-export const plastic = (color, roughness = 0.5) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
+export const plastic = (color, roughness = 0.5) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, bumpMap: noise, bumpScale: 0.3 });
 export function see(mat, opacity) {
   const m = mat.clone();
   Object.assign(m, { transparent: true, opacity, depthWrite: false });
@@ -75,7 +79,7 @@ export const pipe = (points, r, seg = 48) => new THREE.TubeGeometry(new THREE.Ca
 
 // Muscle-like surface for organs: soft sheen, slightly wet.
 export const tissue = (color, opacity = 1) => {
-  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.45, sheen: 0.4, sheenColor: "#ff8a8a", sheenRoughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.45, sheen: 0.4, sheenColor: "#ff8a8a", sheenRoughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3, bumpMap: fibers, bumpScale: 1.5 });
   return opacity < 1 ? see(m, opacity) : m;
 };
 export const glow = (color, intensity = 1) => new THREE.MeshStandardMaterial({ color: "#000000", emissive: color, emissiveIntensity: intensity, roughness: 0.2 });
