@@ -14,3 +14,4 @@
 - `npm run dev`: dev server
 - `npm test`: node test runner
 - `npm run build`: production build into `dist/`
+- `npm run deploy`: test, build and publish to GitHub Pages (gh-pages branch). Run it after pushing user-visible changes.

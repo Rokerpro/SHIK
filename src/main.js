@@ -8,7 +8,7 @@ const el = (tag, text, cls) => Object.assign(document.createElement(tag), { text
 let scene = null;
 let step = -1; // -1 = free explore, otherwise tour step index
 
-const viewer = createViewer($("canvas"), {
+const hooks = {
   onHover(part, e) {
     const tip = $("tip");
     tip.hidden = !part;
@@ -19,7 +19,19 @@ const viewer = createViewer($("canvas"), {
     $("canvas").style.cursor = part ? "pointer" : "grab";
   },
   onPick: (part) => select(part),
-});
+};
+let viewer;
+try {
+  viewer = createViewer($("canvas"), hooks);
+} catch (e) {
+  const msg = el("p", "Your browser or device can't show 3D right now (WebGL is off or unsupported). Try another browser, or turn on hardware acceleration.");
+  msg.id = "nogl";
+  $("canvas").replaceWith(msg);
+  throw e; // nothing else on the page works without the viewer
+}
+
+// Highlight the example chip for the scene on screen (none for generated scenes).
+const markChip = (key) => document.querySelectorAll("#examples button").forEach((b) => b.classList.toggle("on", b.dataset.scene === key));
 
 function select(part) {
   step = -1;
@@ -115,6 +127,7 @@ $("gen").onsubmit = async (e) => {
     const { generateScene } = await import("./ai.js"); // SDK loads only when needed
     const generated = await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
+    markChip(null);
     show(generated);
     status("");
   } catch (err) {
@@ -134,7 +147,7 @@ $("examples").onclick = (e) => {
 function fromHash() {
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
-  if (s || !scene) show(s ?? SCENES.laptop), status("");
+  if (s || !scene) show(s ?? SCENES.laptop), status(""), markChip(s ? key : "laptop");
 }
 addEventListener("hashchange", fromHash);
 fromHash();
