@@ -94,7 +94,9 @@
           <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option>
         </select>
       </label>
-      <p class="hint">Your key is stored only in this browser and sent only to api.anthropic.com. Don't use it on a shared computer.</p>
+      <label>Sketchfab API token (optional, free) <input id="sftoken" type="password" autocomplete="off" placeholder="for real 3D models"></label>
+      <p class="hint">With a Sketchfab token, typed topics use real artist-made 3D models instead of simple diagrams. Make a free account, then copy the token from <a href="https://sketchfab.com/settings/password" target="_blank" rel="noopener">Settings → Password &amp; API</a>.</p>
+      <p class="hint">Your keys are stored only in this browser and sent only to api.anthropic.com and api.sketchfab.com. Don't use them on a shared computer.</p>
       <div class="row"><button type="button" id="forget">Forget key</button><button type="button" id="cancel">Cancel</button><button id="save" class="primary">Save</button></div>
     </form>
   </dialog>
@@ -114,6 +116,7 @@
       <div class="box" id="info" aria-live="polite"></div>
       <h4>Parts</h4>
       <ul id="parts"></ul>
+      <p id="credit" class="hint" hidden></p>
       <p class="hint">Drag to rotate · scroll or pinch to zoom · right-drag to pan · click a part · ← → during the tour</p>
       <p class="hint"><a href="https://github.com/Rokerpro/SHIK" target="_blank" rel="noopener">SHIK on GitHub</a></p>
     </aside>

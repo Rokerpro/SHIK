@@ -63,7 +63,9 @@ function renderTour() {
 }
 
 // Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
-const builders = () => (mode === "realistic" ? (REALISTIC[sceneKey] ?? {}) : null);
+// A real model (from the library) has its own meshes and no simple version.
+let modelBuilders = null;
+const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? {}) : null);
 function renderMode() {
   document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
   $("mode").dataset.mode = mode; // moves the sliding pill
@@ -79,8 +81,18 @@ $("mode").onclick = (e) => {
 };
 renderMode();
 
-function show(data, key = null) {
+// real: { builders, credit } for a downloaded model
+function show(data, key = null, real = null) {
   sceneKey = key;
+  modelBuilders = real?.builders ?? null;
+  $("mode").hidden = !!real;
+  const c = real?.credit;
+  $("credit").hidden = !c;
+  if (c) {
+    const a = el("a", `"${c.name}"`);
+    Object.assign(a, { href: c.url, target: "_blank", rel: "noopener" });
+    $("credit").replaceChildren("3D model: ", a, ` by ${c.author} on Sketchfab (${c.license})`);
+  }
   scene = sanitizeScene(data);
   $("title").textContent = scene.title;
   $("summary").textContent = scene.summary;
@@ -112,6 +124,7 @@ addEventListener("keydown", (e) => {
 // --- Bring your own key + generate (phase 2) ---
 const KEY = "shik.apiKey";
 const MODEL = "shik.model";
+const SKETCHFAB = "shik.sketchfab";
 
 function status(msg, kind = "") {
   $("status").textContent = msg;
@@ -119,6 +132,7 @@ function status(msg, kind = "") {
 }
 
 function openSettings() {
+  $("sftoken").value = localStorage.getItem(SKETCHFAB) ?? "";
   $("key").value = localStorage.getItem(KEY) ?? "";
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
   $("settings").showModal();
@@ -126,11 +140,14 @@ function openSettings() {
 $("settings-btn").onclick = openSettings;
 $("cancel").onclick = () => $("settings").close();
 $("save").onclick = () => {
+  localStorage.setItem(SKETCHFAB, $("sftoken").value.trim());
   localStorage.setItem(KEY, $("key").value.trim());
   localStorage.setItem(MODEL, $("model").value);
   status("Key saved.");
 };
 $("forget").onclick = () => {
+  localStorage.removeItem(SKETCHFAB);
+  $("sftoken").value = "";
   localStorage.removeItem(KEY);
   $("key").value = "";
   status("Key removed from this browser.");
@@ -146,12 +163,20 @@ $("gen").onsubmit = async (e) => {
   busy = $("go").disabled = true;
   status(`Building "${topic}"… this takes 30–90 seconds`, "busy");
   try {
-    const { generateScene } = await import("./ai.js"); // SDK loads only when needed
-    const generated = await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
+    const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+    const sketchfabToken = localStorage.getItem(SKETCHFAB);
+    let real = null;
+    if (sketchfabToken) {
+      const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
+      real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: (s) => status(s, "busy") });
+      if (!real) status("No good real model found, so building a simple diagram instead…", "busy");
+    }
+    const { generateScene } = await import("./ai.js");
+    const data = real ? real.scene : await generateScene(topic, { apiKey, model });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
-    show(generated, null);
-    status("");
+    show(data, null, real);
+    status(real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.");
   } catch (err) {
     console.error(err);
     status(err.message, "err");

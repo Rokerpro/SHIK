@@ -1,0 +1,98 @@
+// Realistic topics from a model library: search Sketchfab, let Claude pick the best model,
+// download it with the user's own Sketchfab token, then let Claude label its pieces.
+import { z } from "zod";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { askClaude } from "./ai.js";
+import { normalize, pieces, describePieces, assemble } from "./model.js";
+
+const API = "https://api.sketchfab.com/v3";
+const MAX_BYTES = 40e6; // bigger downloads take too long and can run phones out of memory
+
+// Displaying a model is fine under every Sketchfab license except "no derivatives" (we take it apart).
+const usable = (m) => !m.isAgeRestricted && !/NoDeriv/i.test(m.license?.label ?? "") && (m.archives?.glb?.size ?? Infinity) <= MAX_BYTES;
+
+async function search(q) {
+  const res = await fetch(`${API}/search?type=models&downloadable=true&count=24&q=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error(`Sketchfab search failed (${res.status}).`);
+  return (await res.json()).results.filter(usable);
+}
+
+const thumb = (m) => {
+  const imgs = [...(m.thumbnails?.images ?? [])].sort((a, b) => a.width - b.width);
+  return (imgs.find((i) => i.width >= 256) ?? imgs.at(-1))?.url;
+};
+
+const Queries = z.object({ queries: z.array(z.string()) });
+const Pick = z.object({ choice: z.number().int(), reason: z.string() });
+const Plan = z.object({
+  title: z.string(),
+  summary: z.string(),
+  parts: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), pieces: z.array(z.number().int()) })),
+  tour: z.array(z.object({ title: z.string(), text: z.string(), focus: z.array(z.string()) })),
+});
+
+const PICK_SYSTEM = `You choose a 3D model for an interactive "how it works" explainer where the model is exploded into labeled parts.
+Prefer, in order: models that actually show the topic; realistic over stylized or low-poly; models with separate parts or visible internals (cutaways, assemblies, exploded views) over single solid shells; complete objects over fragments.
+Reply with the index of the best candidate, or -1 if none of them really shows the topic.`;
+
+const LABEL_SYSTEM = `You turn a real 3D model into an interactive "how it works" lesson. The model is already split into numbered pieces; you see each piece's name from the file, its center and size (the whole model is about 60 units across, y is up), and its material names. Names can be meaningless (like "Object_12"): then use position, size, materials and the picture.
+Group the pieces into 4-25 meaningful parts a learner would care about. Every part lists the piece numbers it is made of; a piece belongs to at most one part. Leave out pieces you can't identify (they become "Other pieces").
+Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence description of what it does and why it matters. Only name parts you are confident about; don't invent internals the model doesn't have.
+title: a short title for the lesson. summary: 1-2 sentences on what the thing is and does.
+tour: 4-8 steps that teach how the thing works, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
+Plain text only, no markdown.`;
+
+// onStatus(text) reports progress. Returns null when the library has nothing suitable.
+export async function libraryScene(topic, { apiKey, model, sketchfabToken, onStatus = () => {} }) {
+  const ask = (o) => askClaude({ apiKey, model, ...o });
+
+  onStatus("Searching the model library…");
+  const { queries } = await ask({
+    system: "Write 1-3 short search queries (2-4 words each) to find a 3D model of the physical object at the heart of the topic on a 3D model site. Most specific first.",
+    content: `Topic: ${topic}`,
+    schema: Queries,
+    maxTokens: 2000,
+  });
+  const seen = new Set();
+  const found = [];
+  for (const q of [...queries.slice(0, 3), topic]) {
+    for (const m of await search(q)) if (!seen.has(m.uid) && seen.add(m.uid)) found.push(m);
+    if (found.length >= 12) break;
+  }
+  const candidates = found.slice(0, 12);
+  if (!candidates.length) return null;
+
+  onStatus(`Comparing ${candidates.length} models…`);
+  const content = [{ type: "text", text: `Topic: ${topic}\nCandidates:` }];
+  candidates.forEach((m, i) => {
+    content.push({ type: "text", text: `${i}: "${m.name}" by ${m.user?.username}. ${m.faceCount} faces. Tags: ${(m.tags ?? []).map((t) => t.name).slice(0, 10).join(", ")}. ${(m.description ?? "").slice(0, 200)}` });
+    if (thumb(m)) content.push({ type: "image", source: { type: "url", url: thumb(m) } });
+  });
+  const { choice } = await ask({ system: PICK_SYSTEM, content, schema: Pick, maxTokens: 4000 });
+  const pick = candidates[choice];
+  if (!pick) return null;
+
+  onStatus(`Downloading "${pick.name}"…`);
+  const dl = await fetch(`${API}/models/${pick.uid}/download`, { headers: { Authorization: `Token ${sketchfabToken}` } });
+  if (dl.status === 401 || dl.status === 403) throw new Error("Sketchfab rejected that token. Check it in Settings.");
+  if (!dl.ok) throw new Error(`Sketchfab download failed (${dl.status}).`);
+  const glb = (await dl.json()).glb;
+  if (!glb?.url) return null;
+  const buf = await (await fetch(glb.url)).arrayBuffer();
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "");
+
+  onStatus("Labeling the parts…");
+  const list = pieces(normalize(gltf.scene));
+  const plan = await ask({
+    system: LABEL_SYSTEM,
+    content: [
+      { type: "text", text: `Topic: ${topic}\nModel: "${pick.name}". ${(pick.description ?? "").slice(0, 400)}\nPieces:\n${describePieces(list)}` },
+      ...(thumb(pick) ? [{ type: "image", source: { type: "url", url: thumb(pick) } }] : []),
+    ],
+    schema: Plan,
+  });
+  const { scene, builders } = assemble(list, plan);
+  const credit = { name: pick.name, author: pick.user?.displayName || pick.user?.username, license: pick.license?.label, url: pick.viewerUrl };
+  return { scene: { ...scene, credit }, builders };
+}

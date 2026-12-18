@@ -35,14 +35,15 @@ Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence descri
 tour: 4-8 steps that teach how the thing works or is put together, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
 Plain text only, no markdown.`;
 
-export async function generateScene(topic, { apiKey, model }) {
+// One structured-output call to Claude with the user's own key. Returns the parsed object.
+export async function askClaude({ apiKey, model, system, content, schema, maxTokens = 16000 }) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true }); // BYO key: lives only in this browser
   const params = {
     model,
-    max_tokens: 16000,
-    output_config: { effort: "medium", format: betaZodOutputFormat(Scene) },
-    system: SYSTEM,
-    messages: [{ role: "user", content: `Build a 3D explainer for: ${topic}` }],
+    max_tokens: maxTokens,
+    output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+    system,
+    messages: [{ role: "user", content }],
   };
   if (model !== "claude-haiku-5-5") Object.assign(params, { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }); // Haiku has no server-side fallback
 
@@ -59,5 +60,9 @@ export async function generateScene(topic, { apiKey, model }) {
   }
   if (res.stop_reason === "refusal") throw new Error("Claude declined this topic. Try rephrasing.");
   if (res.stop_reason === "max_tokens" || !res.parsed_output) throw new Error("The model ran out of room. Try a simpler topic.");
-  return sanitizeScene(res.parsed_output);
+  return res.parsed_output;
+}
+
+export async function generateScene(topic, { apiKey, model }) {
+  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, content: `Build a 3D explainer for: ${topic}` }));
 }
