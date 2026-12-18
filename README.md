@@ -1,26 +1,23 @@
 # SHIK
 
-Learn how things work in 3D. Type a topic ("how a laptop is built") and get an interactive, explodable 3D model with labeled parts and a guided tour. Bring your own AI API key.
+See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Soon you'll be able to type any topic and generate one with your own Claude API key.
 
-## Status
-
-Planning. The current code is a v0 text/photo lesson prototype (`server.js`, `lesson.js`, `index.html`) and will be replaced by the 3D version.
-
-## MVP plan (draft)
-
-1. **Generate and explore:** a topic becomes a 3D scene that you can rotate, explode or assemble with a slider, and click a part to see what it does.
-2. **Guided tour:** 4–8 steps where the camera flies to each part with a short explanation.
-
-- **3D:** the AI returns a JSON scene (primitive shapes, positions, labels, tour steps), rendered with Three.js.
-- **Bring your own key:** the key is stored only in the browser (localStorage), which calls the provider directly. No backend: it's a static site.
-- **Stack:** Vite, plain JS, Three.js.
-
-**Later:** photo input, quiz, follow-up questions, share scenes, detailed mode (AI-written Three.js in a sandbox).
-
-## Run the v0 prototype
+## Run
 
 ```bash
 npm install
-ANTHROPIC_API_KEY=... npm start   # http://localhost:3000
+npm run dev     # http://localhost:5173
 npm test
 ```
+
+## Phases
+
+- [x] **1. 3D viewer + demo:** a hand-built laptop you can rotate, explode with a slider, click for part info, and take a guided tour. No key needed.
+- [ ] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
+- [ ] **3. Polish + deploy:** loading and error states, example topics, mobile layout, GitHub Pages.
+- [ ] **4. Photo input:** snap a textbook diagram and get it in 3D.
+- [ ] **5. Detailed mode:** Claude writes Three.js code that runs in a sandbox, for richer models.
+
+## How it works
+
+A scene is JSON: parts made of simple shapes (box, cylinder, sphere, cone, torus), each with a size, position, rotation, color, an `explode` offset and a description, plus tour steps that point at part ids. `src/sanitize.js` checks every scene before it's rendered. `src/viewer.js` renders it with Three.js.
