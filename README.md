@@ -18,7 +18,7 @@ npm test
 - [x] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
 - [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
 - [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on GitHub Pages (`npm run deploy`).
-- [ ] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
+- [ ] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows). Car engine done; laptop, heart, drone and bicycle next.
 - [ ] **5. Photo input:** snap a textbook diagram and get it in 3D.
 - [ ] **6. AI-generated realistic scenes:** with your key, Claude writes the detailed Three.js code, which runs in a sandboxed iframe.
 

@@ -1,12 +1,16 @@
 import { createViewer } from "./viewer.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
+import { REALISTIC } from "./realistic/index.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
 
 let scene = null;
+let sceneKey = null; // built-in scene key, null for generated scenes
 let step = -1; // -1 = free explore, otherwise tour step index
+let lastFocus = [];
+let mode = localStorage.getItem("shik.mode") ?? "realistic";
 
 const hooks = {
   onHover(part, e) {
@@ -37,7 +41,7 @@ function select(part) {
   step = -1;
   renderTour();
   $("info").replaceChildren(...(part ? [el("h3", part.name), el("p", part.description)] : []));
-  viewer.focus(part ? [part.id] : []);
+  viewer.focus((lastFocus = part ? [part.id] : []));
   document.querySelectorAll("#parts button").forEach((b) => b.classList.toggle("on", b.dataset.id === part?.id));
 }
 
@@ -46,7 +50,7 @@ function goStep(i) {
   renderTour();
   $("info").replaceChildren();
   document.querySelectorAll("#parts button").forEach((b) => b.classList.remove("on"));
-  viewer.focus(i < 0 ? [] : scene.tour[i].focus);
+  viewer.focus((lastFocus = i < 0 ? [] : scene.tour[i].focus));
 }
 
 function renderTour() {
@@ -58,7 +62,24 @@ function renderTour() {
   $("next").textContent = step === t.length - 1 ? "Finish" : "Next";
 }
 
-function show(data) {
+// Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
+const builders = () => (mode === "realistic" ? (REALISTIC[sceneKey] ?? {}) : null);
+function renderMode() {
+  document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+}
+$("mode").onclick = (e) => {
+  const b = e.target.closest("button[data-mode]");
+  if (!b || b.dataset.mode === mode || !scene) return;
+  localStorage.setItem("shik.mode", (mode = b.dataset.mode));
+  renderMode();
+  viewer.load(scene, builders(), { keepView: true });
+  viewer.setExplode(+$("explode").value);
+  viewer.focus(lastFocus, false);
+};
+renderMode();
+
+function show(data, key = null) {
+  sceneKey = key;
   scene = sanitizeScene(data);
   $("title").textContent = scene.title;
   $("summary").textContent = scene.summary;
@@ -70,7 +91,7 @@ function show(data) {
       return el("li").appendChild(b).parentNode;
     }),
   );
-  viewer.load(scene);
+  viewer.load(scene, builders());
   viewer.setExplode(+$("explode").value); // browsers restore the slider on reload
   goStep(-1);
 }
@@ -128,7 +149,7 @@ $("gen").onsubmit = async (e) => {
     const generated = await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
-    show(generated);
+    show(generated, null);
     status("");
   } catch (err) {
     console.error(err);
@@ -147,7 +168,7 @@ $("examples").onclick = (e) => {
 function fromHash() {
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
-  if (s || !scene) show(s ?? SCENES.laptop), status(""), markChip(s ? key : "laptop");
+  if (s || !scene) show(s ?? SCENES.laptop, s ? key : "laptop"), status(""), markChip(s ? key : "laptop");
 }
 addEventListener("hashchange", fromHash);
 fromHash();

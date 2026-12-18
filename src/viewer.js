@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const DEG = Math.PI / 180;
 const HIGHLIGHT = new THREE.Color("#c2410c");
+const BLACK = new THREE.Color(0);
 
 function geometry({ shape, size: { x, y, z } }) {
   switch (shape) {
@@ -14,35 +16,53 @@ function geometry({ shape, size: { x, y, z } }) {
   }
 }
 
+// Simple mode: one primitive per part, with faint outlines like a diagram.
+function simpleMesh(p, realistic) {
+  const mat = new THREE.MeshStandardMaterial({ color: p.color, opacity: p.opacity, roughness: 0.55, metalness: 0.15 });
+  const m = new THREE.Mesh(geometry(p), mat);
+  if (!realistic) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })));
+  return m;
+}
+
 export function createViewer(canvas, { onHover, onPick }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#f4f1ea");
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 10000);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.6);
   const sun = new THREE.DirectionalLight(0xffffff, 1.8);
   sun.position.set(3, 5, 4);
-  scene.add(sun);
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0005;
+  scene.add(hemi, sun, sun.target);
+  const studio = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  // Invisible floor that only shows the model's shadow.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.16 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
 
   let group = new THREE.Group();
-  let meshes = [];
+  let nodes = [];
   let explodeT = 0;
   let fly = null; // camera animation target: { pos, look }
   controls.addEventListener("start", () => (fly = null)); // user takes over
 
   function setExplode(t) {
     explodeT = t;
-    for (const m of meshes) m.position.copy(m.userData.base).addScaledVector(m.userData.dir, t);
+    for (const n of nodes) n.position.copy(n.userData.base).addScaledVector(n.userData.dir, t);
   }
 
+  const boxOf = (objs) => objs.reduce((b, o) => b.expandByObject(o), new THREE.Box3());
+
   // Fly the camera so `objs` fill the view, keeping the current viewing angle.
-  function frame(objs = meshes) {
+  function frame(objs = nodes) {
     if (!objs.length) return;
-    const box = new THREE.Box3();
-    objs.forEach((o) => box.expandByObject(o));
+    const box = boxOf(objs);
     const center = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.5);
     const dist = (radius / Math.sin((camera.fov * DEG) / 2)) * 1.05;
@@ -50,45 +70,82 @@ export function createViewer(canvas, { onHover, onPick }) {
     fly = { pos: center.clone().addScaledVector(dir, dist), look: center };
   }
 
-  function load(data) {
+  // Each material remembers its own resting look, so highlighting can fade and restore it.
+  const materialsOf = (node) => {
+    const out = [];
+    node.traverse((o) => o.isMesh && out.push(o.material));
+    return out;
+  };
+
+  // builders: null = simple mode; an object = realistic mode, mapping part id -> (part) => Object3D
+  // built in the part's local frame (same axes as its primitive, before the part's rotation).
+  function load(data, builders = null, { keepView = false } = {}) {
+    const realistic = !!builders;
     scene.remove(group);
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     group = new THREE.Group();
-    meshes = data.parts.map((p) => {
-      const mat = new THREE.MeshStandardMaterial({ color: p.color, transparent: p.opacity < 1, opacity: p.opacity, roughness: 0.55, metalness: 0.15, depthWrite: p.opacity >= 1 });
-      const m = new THREE.Mesh(geometry(p), mat);
-      m.rotation.set(p.rotation.x * DEG, p.rotation.y * DEG, p.rotation.z * DEG);
-      m.userData = { part: p, base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
-      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })));
-      group.add(m);
-      return m;
+    nodes = data.parts.map((p) => {
+      const node = new THREE.Group();
+      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic));
+      node.rotation.set(p.rotation.x * DEG, p.rotation.y * DEG, p.rotation.z * DEG);
+      node.userData = { part: p, base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
+      node.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material = o.material.clone(); // builders may share materials; focus() edits them per part
+        if (!builders?.[p.id]) o.material.opacity = p.opacity;
+        o.material.userData.baseOpacity = o.material.opacity;
+        o.castShadow = o.receiveShadow = realistic;
+      });
+      group.add(node);
+      return node;
     });
     scene.add(group);
-    // Frame the fully exploded model so nothing leaves the screen when the slider moves.
-    camera.position.set(1, 0.8, 1.3);
-    controls.target.set(0, 0, 0);
+
+    renderer.toneMapping = realistic ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.shadowMap.enabled = realistic;
+    scene.environment = realistic ? studio : null;
+    hemi.intensity = realistic ? 0.35 : 1.6;
+    sun.intensity = realistic ? 2.2 : 1.8;
+    sun.castShadow = floor.visible = realistic;
+
     const t = explodeT;
     setExplode(1);
-    frame();
-    camera.position.copy(fly.pos);
-    controls.target.copy(fly.look);
-    fly = null;
+    // Fit the shadow camera and floor around the fully exploded model.
+    const box = boxOf(nodes);
+    const center = box.getCenter(new THREE.Vector3());
+    const r = box.getSize(new THREE.Vector3()).length() / 2;
+    sun.target.position.copy(center);
+    sun.position.copy(center).add(new THREE.Vector3(0.5, 1, 0.6).multiplyScalar(r * 2));
+    Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 0.1, far: r * 5 });
+    sun.shadow.camera.updateProjectionMatrix();
+    floor.position.set(center.x, box.min.y - r * 0.02, center.z);
+    floor.scale.setScalar(r * 6);
+    if (!keepView) {
+      // Frame the fully exploded model so nothing leaves the screen when the slider moves.
+      camera.position.set(1, 0.8, 1.3);
+      controls.target.set(0, 0, 0);
+      frame();
+      camera.position.copy(fly.pos);
+      controls.target.copy(fly.look);
+      fly = null;
+    }
     setExplode(t);
-    focus([]);
+    focus([], !keepView);
   }
 
-  // Highlight the given part ids and fade the rest; [] resets.
-  function focus(ids) {
-    for (const m of meshes) {
-      const { part } = m.userData;
-      const on = ids.length === 0 || ids.includes(part.id);
-      m.material.emissive.copy(ids.length && on ? HIGHLIGHT : new THREE.Color(0));
-      m.material.emissiveIntensity = 0.35;
-      m.material.opacity = on ? part.opacity : Math.min(part.opacity, 0.12);
-      m.material.transparent = m.material.opacity < 1;
-      m.material.depthWrite = m.material.opacity >= 1;
+  // Highlight the given part ids and fade the rest; [] resets. reframe=false keeps the camera still.
+  function focus(ids, reframe = true) {
+    for (const n of nodes) {
+      const on = ids.length === 0 || ids.includes(n.userData.part.id);
+      for (const m of materialsOf(n)) {
+        m.emissive?.copy(ids.length && on ? HIGHLIGHT : BLACK);
+        if (m.emissive) m.emissiveIntensity = 0.35;
+        m.opacity = on ? m.userData.baseOpacity : Math.min(m.userData.baseOpacity, 0.12);
+        m.transparent = m.opacity < 1;
+        m.depthWrite = m.opacity >= 1;
+      }
     }
-    frame(ids.length ? meshes.filter((m) => ids.includes(m.userData.part.id)) : meshes);
+    if (reframe) frame(ids.length ? nodes.filter((n) => ids.includes(n.userData.part.id)) : nodes);
   }
 
   const ray = new THREE.Raycaster();
@@ -97,8 +154,11 @@ export function createViewer(canvas, { onHover, onPick }) {
     const r = canvas.getBoundingClientRect();
     pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(pointer, camera);
-    // Skip near-invisible faded parts so clicks reach what you can see.
-    return ray.intersectObjects(meshes, false).find((h) => h.object.material.opacity > 0.2)?.object.userData.part ?? null;
+    // Meshes only (not outlines), and skip near-invisible faded parts so clicks reach what you can see.
+    const h = ray.intersectObjects(nodes, true).find((h) => h.object.isMesh && h.object.material.opacity > 0.2);
+    let o = h?.object;
+    while (o && !o.userData.part) o = o.parent;
+    return o?.userData.part ?? null;
   }
   canvas.addEventListener("pointermove", (e) => onHover(hit(e), e));
   let down = null;
