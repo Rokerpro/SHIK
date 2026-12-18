@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { SHAPES, sanitizeScene } from "./sanitize.js";
+import { KINDS, MATERIALS, sanitizeDetail } from "./detail.js";
 
 const V = z.object({ x: z.number(), y: z.number(), z: z.number() });
 const Scene = z.object({
@@ -82,4 +83,35 @@ export async function topicFromPhoto(image, { apiKey, model, hint = "" }) {
     maxTokens: 2000,
   });
   return topic.trim();
+}
+
+// --- Phase 6: realistic detail for a generated scene ---
+const Shape = z.object({ kind: z.enum(KINDS), size: V, points: z.array(V), position: V, rotation: V, material: z.enum(MATERIALS), color: z.string(), opacity: z.number() });
+const Detail = z.object({ parts: z.array(z.object({ id: z.string(), shapes: z.array(Shape) })) });
+
+const DETAIL_SYSTEM = `You turn a rough 3D explainer model into a realistic one. Each part is now a single simple primitive; replace it with 1-10 detailed shapes that look like the real thing (a piston: a lathe with ring grooves and a pin; a bolt: a cylinder head and a coil thread; a hose: a pipe along a curve; an organ: overlapping ellipsoids in tissue).
+Build each part in its own local frame: the origin is the part's center and the axes are those of its primitive before rotation (cylinders, cones and lathes run along y; a torus ring lies in the x-y plane). Keep the part about the size of its primitive so it still fits its neighbors.
+Shapes (sizes in the model's units):
+- box: size = {x: width, y: height, z: depth}, slightly rounded edges.
+- cylinder: size = {x: top diameter, y: height, z: bottom diameter, or 0 for the same}, axis along y. Cones and tapers use z.
+- sphere: size = {x, y, z} diameters, so ellipsoids work.
+- torus: size = {x: ring diameter, y: tube diameter, z: 0}.
+- lathe: points = profile {x: radius >= 0, y: height, z: 0} from bottom to top, spun around y. Best for round turned parts: pistons, bottles, bulbs, knobs, nozzles, lenses.
+- pipe: points = path {x, y, z} through 2-12 points; size.x = tube diameter. For wires, hoses, tubes, veins.
+- coil: size = {x: coil diameter, y: length, z: turns}, along y. For springs and screw threads.
+points is [] for shapes other than lathe and pipe. position and rotation (Euler degrees) place each shape inside the part.
+material: steel, dark-steel, aluminum, cast-aluminum, cast-iron, copper, brass, rubber, carbon (carbon fiber), ceramic, paint (glossy, uses color), plastic (uses color), glass (uses color as tint), tissue (living tissue, uses color), glow (lit screens and LEDs, uses color). color "#rrggbb". opacity 1, or 0.3-0.5 for an outer shell that would hide the inside.
+Cover every part id you're given, in the same order.`;
+
+export async function generateDetail(scene, { apiKey, model }) {
+  const parts = scene.parts.map(({ id, name, shape, size, color, opacity }) => ({ id, name, shape, size, color, opacity }));
+  const raw = await askClaude({
+    apiKey,
+    model,
+    system: DETAIL_SYSTEM,
+    schema: Detail,
+    maxTokens: 20000, // the SDK refuses larger non-streaming requests
+    content: `Object: ${scene.title}\nParts:\n${JSON.stringify(parts)}`,
+  });
+  return sanitizeDetail(raw, new Set(parts.map((p) => p.id)));
 }

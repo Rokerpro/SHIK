@@ -66,7 +66,14 @@ function renderTour() {
 // Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
 // A real model (from the library) has its own meshes and no simple version.
 let modelBuilders = null;
-const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? {}) : null);
+let genBuilders = null; // Claude's realistic detail for a generated scene (phase 6)
+const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
+// Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
+function reload() {
+  viewer.load(scene, builders(), { keepView: true });
+  viewer.setExplode(+$("explode").value);
+  viewer.focus(lastFocus, false);
+}
 function renderMode() {
   document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
   $("mode").dataset.mode = mode; // moves the sliding pill
@@ -77,9 +84,7 @@ $("mode").onclick = (e) => {
   localStorage.setItem("shik.mode", (mode = b.dataset.mode));
   renderMode();
   if (MODELS[sceneKey]) return openBuiltin(sceneKey); // real model and simple scene have different parts
-  viewer.load(scene, builders(), { keepView: true });
-  viewer.setExplode(+$("explode").value);
-  viewer.focus(lastFocus, false);
+  reload();
 };
 renderMode();
 
@@ -89,6 +94,7 @@ function show(data, key = null, real = null) {
   shown++;
   sceneKey = key;
   modelBuilders = real?.builders ?? null;
+  genBuilders = null;
   $("mode").hidden = !!real && !key;
   const c = real?.credit;
   $("credit").hidden = !c;
@@ -213,7 +219,20 @@ $("gen").onsubmit = async (e) => {
     markChip(null);
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
-    status(real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.");
+    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.";
+    if (!real && mode === "realistic") {
+      const n = shown;
+      status("Adding realistic detail… about a minute more", "busy");
+      try {
+        const [{ generateDetail }, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
+        const detail = buildDetail(await generateDetail(scene, { apiKey, model }));
+        if (n === shown) (genBuilders = detail), reload();
+      } catch (err) {
+        console.error(err);
+        note = `Couldn't add realistic detail (${err.message}), so these are simple shapes.`;
+      }
+    }
+    status(note, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
     status(err.message, "err");
