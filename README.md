@@ -20,7 +20,7 @@ npm test
 - [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on GitHub Pages (`npm run deploy`).
 - [x] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
-- [ ] **5. Photo input:** snap a textbook diagram and get it in 3D.
+- [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [ ] **6. AI-generated realistic scenes:** with your key, Claude writes the detailed Three.js code, which runs in a sandboxed iframe.
 
 ## How it works

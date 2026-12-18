@@ -63,6 +63,23 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
   return res.parsed_output;
 }
 
-export async function generateScene(topic, { apiKey, model }) {
-  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, content: `Build a 3D explainer for: ${topic}` }));
+// image: optional { type: "image", source } block, e.g. a photo of a textbook diagram to follow.
+export async function generateScene(topic, { apiKey, model, image = null }) {
+  const text = `Build a 3D explainer for: ${topic}${image ? "\nThe photo shows a diagram or picture of it: follow its parts, labels and layout where you can." : ""}`;
+  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, content: image ? [image, { type: "text", text }] : text }));
+}
+
+const Topic = z.object({ topic: z.string() });
+
+// What a photo (textbook diagram, object, sketch) shows, as a short topic. "" when it shows nothing explainable.
+export async function topicFromPhoto(image, { apiKey, model, hint = "" }) {
+  const { topic } = await askClaude({
+    apiKey,
+    model,
+    system: "The user photographed something they want explained in 3D: often a textbook diagram, sometimes a real object or a sketch. Name the physical object or system it shows in 2-6 words (e.g. \"human eye\", \"four-stroke engine cylinder\"). If it shows nothing that could be explained as a 3D object, reply with an empty topic.",
+    content: [image, { type: "text", text: hint ? `The user adds: ${hint}` : "What does this show?" }],
+    schema: Topic,
+    maxTokens: 2000,
+  });
+  return topic.trim();
 }

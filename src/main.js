@@ -161,16 +161,45 @@ $("forget").onclick = () => {
 };
 
 let busy = false;
+// Phase 5: a photo (e.g. a textbook diagram), shrunk in the browser so it uploads fast and fits the API's limits.
+let photo = null; // { type: "image", source } block for Claude
+$("photo").onchange = async () => {
+  const file = $("photo").files[0];
+  photo = null;
+  $("photo-btn").classList.remove("on");
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    photo = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: c.toDataURL("image/jpeg", 0.85).split(",")[1] } };
+    $("photo-btn").classList.add("on");
+    status(`Photo ready: ${file.name}. Add a note if you like, then press Build in 3D.`);
+  } catch {
+    $("photo").value = "";
+    status("That file isn't an image this browser can read.", "err");
+  }
+};
+
 $("gen").onsubmit = async (e) => {
   e.preventDefault();
-  const topic = $("topic").value.trim();
-  if (!topic || busy) return;
+  let topic = $("topic").value.trim();
+  if ((!topic && !photo) || busy) return;
   const apiKey = localStorage.getItem(KEY);
   if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
   busy = $("go").disabled = true;
-  status(`Building "${topic}"… this takes 30–90 seconds`, "busy");
+  status(photo ? "Reading your photo…" : `Building "${topic}"… this takes 30–90 seconds`, "busy");
   try {
     const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+    const image = photo;
+    if (image) {
+      const { topicFromPhoto } = await import("./ai.js");
+      const seen = await topicFromPhoto(image, { apiKey, model, hint: topic });
+      if (!seen) throw new Error("Couldn't tell what this photo shows. Try a clearer photo, or type the topic.");
+      topic = seen;
+      status(`Building "${topic}" from your photo… this takes 30–90 seconds`, "busy");
+    }
     const sketchfabToken = localStorage.getItem(SKETCHFAB);
     let real = null;
     if (sketchfabToken) {
@@ -179,10 +208,11 @@ $("gen").onsubmit = async (e) => {
       if (!real) status("No good real model found, so building a simple diagram instead…", "busy");
     }
     const { generateScene } = await import("./ai.js");
-    const data = real ? real.scene : await generateScene(topic, { apiKey, model });
+    const data = real ? real.scene : await generateScene(topic, { apiKey, model, image });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
     show(data, null, real);
+    if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     status(real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.");
   } catch (err) {
     console.error(err);
