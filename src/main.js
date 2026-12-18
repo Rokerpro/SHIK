@@ -102,7 +102,7 @@ $("prev").onclick = () => goStep(step - 1);
 $("next").onclick = () => goStep(step + 1 < scene.tour.length ? step + 1 : -1);
 $("exit").onclick = () => goStep(-1);
 addEventListener("keydown", (e) => {
-  if (step < 0 || e.target.matches("input, textarea")) return;
+  if (step < 0 || e.target.matches?.("input, textarea")) return;
   if (e.key === "ArrowRight") $("next").click();
   if (e.key === "ArrowLeft" && step > 0) $("prev").click();
   if (e.key === "Escape") goStep(-1);
