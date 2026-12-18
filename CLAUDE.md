@@ -1,0 +1,16 @@
+# SHIK
+
+3D "see how things work" explainer: static Vite + Three.js site, bring-your-own Anthropic API key (stored only in the browser). Built in phases; see README.md.
+
+## Git workflow
+
+- Commit and push often: after every working change (a feature, a fix, a phase step), not only at the end. Small commits with clear messages.
+- Run `npm test` before committing; don't commit or push a broken build.
+- Push to `main` on https://github.com/Rokerpro/SHIK (public repo: never commit API keys or `.env`).
+- If `git push` fails asking for a username, push with: `git -c credential.helper= -c credential.helper='!gh auth git-credential' push`
+
+## Commands
+
+- `npm run dev`: dev server
+- `npm test`: node test runner
+- `npm run build`: production build into `dist/`
