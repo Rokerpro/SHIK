@@ -74,4 +74,60 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape") goStep(-1);
 });
 
+// --- Bring your own key + generate (phase 2) ---
+const KEY = "shik.apiKey";
+const MODEL = "shik.model";
+
+function status(msg, kind = "") {
+  $("status").textContent = msg;
+  $("status").className = kind;
+}
+
+function openSettings() {
+  $("key").value = localStorage.getItem(KEY) ?? "";
+  $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+  $("settings").showModal();
+}
+$("settings-btn").onclick = openSettings;
+$("cancel").onclick = () => $("settings").close();
+$("save").onclick = () => {
+  localStorage.setItem(KEY, $("key").value.trim());
+  localStorage.setItem(MODEL, $("model").value);
+  status("Key saved.");
+};
+$("forget").onclick = () => {
+  localStorage.removeItem(KEY);
+  $("key").value = "";
+  status("Key removed from this browser.");
+};
+
+let busy = false;
+$("gen").onsubmit = async (e) => {
+  e.preventDefault();
+  const topic = $("topic").value.trim();
+  if (!topic || busy) return;
+  const apiKey = localStorage.getItem(KEY);
+  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  busy = $("go").disabled = true;
+  status(`Building "${topic}"… this takes 30–90 seconds`, "busy");
+  try {
+    const { generateScene } = await import("./ai.js"); // SDK loads only when needed
+    show(await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" }));
+    status("");
+  } catch (err) {
+    console.error(err);
+    status(err.message, "err");
+  } finally {
+    busy = $("go").disabled = false;
+  }
+};
+
+$("examples").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b || busy) return;
+  if (b.hasAttribute("data-demo")) return show(LAPTOP), status("");
+  $("topic").value = b.textContent;
+  $("gen").requestSubmit();
+};
+
 show(LAPTOP);
