@@ -132,7 +132,8 @@ $("examples").onclick = (e) => {
 
 // Built-in scenes have shareable links: #engine, #heart, ...
 function fromHash() {
-  const s = SCENES[location.hash.slice(1)];
+  const key = location.hash.slice(1);
+  const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
   if (s || !scene) show(s ?? SCENES.laptop), status("");
 }
 addEventListener("hashchange", fromHash);
