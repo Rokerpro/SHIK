@@ -1,13 +1,5 @@
 // Hand-built scene so the site works with no API key. Units: cm, y up.
-const P = (id, name, description, shape, size, position, explode, color, extra = {}) => ({
-  id, name, description, shape,
-  size: { x: size[0], y: size[1], z: size[2] ?? size[0] },
-  position: { x: position[0], y: position[1], z: position[2] },
-  rotation: { x: 0, y: 0, z: 0 },
-  explode: { x: explode[0], y: explode[1], z: explode[2] },
-  color, opacity: 1, ...extra,
-});
-const rot = (x, y, z) => ({ rotation: { x, y, z } });
+import { part as P } from "./parts.js";
 
 export const LAPTOP = {
   title: "How a laptop is built",
@@ -16,7 +8,7 @@ export const LAPTOP = {
     P("bottom-cover", "Bottom cover", "The aluminum or plastic shell that holds everything and protects it. Its vents let hot air out.", "box", [32, 0.4, 22], [0, 0.2, 0], [0, -12, 0], "#8b9099", { opacity: 0.35 }),
     P("mainboard", "Motherboard", "The big circuit board everything plugs into. Its copper traces carry power and data between the chips.", "box", [20, 0.15, 12], [0, 0.6, -4], [0, -3, 0], "#2f7d4f"),
     P("cpu", "CPU (processor)", "The brain: it runs your programs by doing billions of simple calculations every second. It gets hot, so it needs cooling.", "box", [2.6, 0.25, 2.6], [-3, 0.8, -5], [0, 5, 0], "#c9ccd1"),
-    P("heat-pipe", "Heat pipe", "A sealed copper tube with a little liquid inside. The liquid boils at the hot CPU and condenses at the fan, carrying heat away fast.", "cylinder", [0.7, 11], [2.5, 1.1, -5], [0, 7, 0], "#c87533", rot(0, 0, 90)),
+    P("heat-pipe", "Heat pipe", "A sealed copper tube with a little liquid inside. The liquid boils at the hot CPU and condenses at the fan, carrying heat away fast.", "cylinder", [0.7, 11], [2.5, 1.1, -5], [0, 7, 0], "#c87533", { rotation: [0, 0, 90] }),
     P("fan", "Cooling fan", "Blows air across the fins at the end of the heat pipe and pushes the heat out through the vents.", "cylinder", [6, 0.8], [8.5, 1.0, -5], [5, 7, 0], "#3a3d42"),
     P("ram", "RAM", "Short-term memory. It holds the programs and files you have open right now, and it's wiped when the power goes off.", "box", [6.7, 0.2, 3], [-7, 0.8, 0], [-5, 5, 0], "#1d4ed8"),
     P("ssd", "SSD (storage)", "Long-term memory. Flash chips keep your files, apps and operating system even when the laptop is off.", "box", [8, 0.2, 2.2], [3, 0.8, 0], [4, 5, 0], "#111827"),
@@ -28,7 +20,7 @@ export const LAPTOP = {
     P("trackpad", "Trackpad", "A grid of electrodes senses the tiny electrical charge in your finger to track where it moves.", "box", [11, 0.1, 7], [0, 1.85, 6.5], [0, 13, 4], "#d1d5db"),
     P("display", "Display panel", "Millions of pixels, each made of red, green and blue sub-pixels, that combine to make every color you see.", "box", [31, 20, 0.3], [0, 12.2, -10.8], [0, 4, 4], "#0f172a"),
     P("lid", "Lid back cover", "The shell behind the screen. The hinge at its base lets it open and close.", "box", [32, 21.5, 0.3], [0, 12.6, -11.2], [0, 0, -9], "#8b9099", { opacity: 0.35 }),
-    P("webcam", "Webcam", "A tiny camera above the screen for video calls.", "cylinder", [0.6, 0.3], [0, 22.6, -10.6], [0, 6, 6], "#020617", rot(90, 0, 0)),
+    P("webcam", "Webcam", "A tiny camera above the screen for video calls.", "cylinder", [0.6, 0.3], [0, 22.6, -10.6], [0, 6, 6], "#020617", { rotation: [90, 0, 0] }),
   ],
   tour: [
     { title: "The big picture", text: "A laptop is a sandwich. The base holds the computer itself, the top case adds the keyboard and trackpad, and the lid holds the screen. Drag the explode slider to pull it apart.", focus: [] },

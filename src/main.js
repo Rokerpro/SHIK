@@ -1,6 +1,6 @@
 import { createViewer } from "./viewer.js";
 import { sanitizeScene } from "./sanitize.js";
-import { LAPTOP } from "./demo.js";
+import { SCENES } from "./scenes/index.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
@@ -59,6 +59,7 @@ function show(data) {
     }),
   );
   viewer.load(scene);
+  viewer.setExplode(+$("explode").value); // browsers restore the slider on reload
   goStep(-1);
 }
 
@@ -112,7 +113,9 @@ $("gen").onsubmit = async (e) => {
   status(`Building "${topic}"… this takes 30–90 seconds`, "busy");
   try {
     const { generateScene } = await import("./ai.js"); // SDK loads only when needed
-    show(await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" }));
+    const generated = await generateScene(topic, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
+    history.replaceState(null, "", location.pathname); // generated scenes have no link
+    show(generated);
     status("");
   } catch (err) {
     console.error(err);
@@ -123,11 +126,14 @@ $("gen").onsubmit = async (e) => {
 };
 
 $("examples").onclick = (e) => {
-  const b = e.target.closest("button");
-  if (!b || busy) return;
-  if (b.hasAttribute("data-demo")) return show(LAPTOP), status("");
-  $("topic").value = b.textContent;
-  $("gen").requestSubmit();
+  const b = e.target.closest("button[data-scene]");
+  if (b && !busy) location.hash = b.dataset.scene;
 };
 
-show(LAPTOP);
+// Built-in scenes have shareable links: #engine, #heart, ...
+function fromHash() {
+  const s = SCENES[location.hash.slice(1)];
+  if (s || !scene) show(s ?? SCENES.laptop), status("");
+}
+addEventListener("hashchange", fromHash);
+fromHash();

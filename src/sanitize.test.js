@@ -1,11 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sanitizeScene } from "./sanitize.js";
-import { LAPTOP } from "./demo.js";
+import { SCENES } from "./scenes/index.js";
 
-test("demo scene passes through sanitize unchanged", () => {
-  assert.deepEqual(sanitizeScene(LAPTOP), LAPTOP);
-});
+// A hand-written scene that changes under sanitize has a typo: bad id, dangling tour focus, bad color...
+for (const [name, scene] of Object.entries(SCENES)) {
+  test(`built-in scene "${name}" is valid as written`, () => {
+    assert.deepEqual(sanitizeScene(scene), scene);
+    assert.ok(scene.tour.length >= 4, "tour has at least 4 steps");
+  });
+}
 
 test("sanitize cleans hostile or broken model output", () => {
   assert.throws(() => sanitizeScene({ parts: [] }), /no parts/);
