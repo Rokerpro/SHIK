@@ -2,5 +2,6 @@
 import { LAPTOP } from "./laptop.js";
 import { ENGINE } from "./engine.js";
 import { HEART } from "./heart.js";
+import { DRONE } from "./drone.js";
 
-export const SCENES = { laptop: LAPTOP, engine: ENGINE, heart: HEART };
+export const SCENES = { laptop: LAPTOP, engine: ENGINE, heart: HEART, drone: DRONE };
