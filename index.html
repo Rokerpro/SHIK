@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHIK: learn anything</title>
+<style>
+  :root { --ink:#1d1b18; --muted:#6b655c; --bg:#faf7f2; --card:#fff; --accent:#c2410c; --ok:#15803d; --bad:#b91c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:17px/1.6 Georgia, "Iowan Old Style", serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 2.4rem; margin: 0; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--muted); margin: 4px 0 28px; }
+  form { background:var(--card); border:1px solid #e7e1d6; border-radius:14px; padding:20px; display:grid; gap:14px; }
+  label { font: 600 .85rem system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  textarea { width:100%; min-height:96px; font:inherit; padding:12px; border:1px solid #ddd5c8; border-radius:10px; resize:vertical; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-family: system-ui, sans-serif; font-size:.95rem; }
+  #preview { max-height:140px; border-radius:8px; display:none; }
+  button { font: 600 1rem system-ui, sans-serif; background:var(--accent); color:#fff; border:0; border-radius:10px; padding:12px 22px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  #status { font-family: system-ui, sans-serif; color: var(--muted); }
+  #status.err { color: var(--bad); }
+  article h2 { font-size:1.8rem; margin:40px 0 4px; }
+  article h3 { margin: 28px 0 6px; }
+  .summary { font-size:1.1rem; color:var(--muted); font-style: italic; }
+  .body { white-space: pre-line; }
+  dl { background:var(--card); border-left:4px solid var(--accent); padding:12px 18px; border-radius:6px; }
+  dt { font-weight:700; } dd { margin:0 0 10px; }
+  .q { background:var(--card); border:1px solid #e7e1d6; border-radius:12px; padding:16px; margin:14px 0; }
+  .q button { display:block; width:100%; text-align:left; margin:6px 0; background:#f3eee6; color:var(--ink); font-weight:400; }
+  .q button.ok { background:#dcfce7; outline:2px solid var(--ok); }
+  .q button.bad { background:#fee2e2; outline:2px solid var(--bad); }
+  .why { font-family: system-ui, sans-serif; font-size:.95rem; margin-top:8px; }
+  #score { font: 600 1.1rem system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SHIK<span>.</span></h1>
+  <p class="tag">Describe anything, or snap a textbook page. Get a lesson and a quiz.</p>
+
+  <form id="f">
+    <div>
+      <label for="text">What should I explain?</label>
+      <textarea id="text" placeholder="e.g. How does photosynthesis work? / Explain derivatives like I'm 15"></textarea>
+    </div>
+    <div class="row">
+      <label for="photo">Photo (optional)</label>
+      <input id="photo" type="file" accept="image/*" capture="environment">
+      <img id="preview" alt="Selected photo preview">
+    </div>
+    <div class="row"><button id="go">Teach me</button><span id="status" role="status"></span></div>
+  </form>
+
+  <article id="out" aria-live="polite"></article>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let image = null;
+
+// Phone photos are often >5 MB; shrink to max 1600px JPEG (still readable for text).
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => reject(new Error("Could not read that image."));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+$("photo").onchange = async (e) => {
+  const file = e.target.files[0];
+  image = null; $("preview").style.display = "none";
+  if (!file) return;
+  try {
+    const url = await shrink(file);
+    $("preview").src = url; $("preview").style.display = "block";
+    image = { media_type: "image/jpeg", data: url.split(",")[1] };
+  } catch (err) { status(err.message, true); }
+};
+
+function status(msg, err = false) { $("status").textContent = msg; $("status").className = err ? "err" : ""; }
+function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+
+$("f").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text && !image) return status("Type a topic or add a photo.", true);
+  $("go").disabled = true; status("Writing your lesson… (can take ~30s)"); $("out").replaceChildren();
+  try {
+    const r = await fetch("/api/lesson", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, image }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Something went wrong.");
+    render(data); status("");
+  } catch (err) { status(err.message, true); }
+  finally { $("go").disabled = false; }
+};
+
+function render(L) {
+  const out = $("out");
+  out.append(el("h2", L.title), el("p", L.summary, "summary"));
+  for (const s of L.sections) out.append(el("h3", s.heading), el("p", s.body, "body"));
+  if (L.key_terms.length) {
+    out.append(el("h3", "Key terms"));
+    const dl = el("dl");
+    for (const t of L.key_terms) dl.append(el("dt", t.term), el("dd", t.definition));
+    out.append(dl);
+  }
+  out.append(el("h3", "Check yourself"));
+  const score = el("p", "", "score"); score.id = "score";
+  let answered = 0, right = 0;
+  L.quiz.forEach((q, qi) => {
+    const box = el("div", null, "q");
+    box.append(el("strong", `${qi + 1}. ${q.question}`));
+    const why = el("p", "", "why");
+    const buttons = q.options.map((opt, i) => {
+      const b = el("button", opt); b.type = "button";
+      b.onclick = () => {
+        buttons.forEach((x) => (x.disabled = true));
+        buttons[q.answer_index]?.classList.add("ok");
+        if (i !== q.answer_index) b.classList.add("bad"); else right++;
+        why.textContent = (i === q.answer_index ? "Correct. " : "Not quite. ") + q.explanation;
+        if (++answered === L.quiz.length) score.textContent = `Score: ${right} / ${L.quiz.length}`;
+      };
+      return b;
+    });
+    box.append(...buttons, why);
+    out.append(box);
+  });
+  out.append(score);
+}
+</script>
+</body>
+</html>
