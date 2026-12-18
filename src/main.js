@@ -89,8 +89,11 @@ function show(data, key = null, real = null) {
   const c = real?.credit;
   $("credit").hidden = !c;
   if (c) {
-    const a = el("a", `"${c.name}"`);
-    Object.assign(a, { href: c.url, target: "_blank", rel: "noopener" });
+    // The link comes from Sketchfab's API: only ever link to https://sketchfab.com.
+    const url = URL.parse(c.url ?? "");
+    const safe = url?.protocol === "https:" && (url.hostname === "sketchfab.com" || url.hostname.endsWith(".sketchfab.com"));
+    const a = el(safe ? "a" : "span", `"${c.name}"`);
+    if (safe) Object.assign(a, { href: url.href, target: "_blank", rel: "noopener noreferrer" });
     $("credit").replaceChildren("3D model: ", a, ` by ${c.author} on Sketchfab (${c.license})`);
   }
   scene = sanitizeScene(data);
