@@ -4,7 +4,6 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const DEG = Math.PI / 180;
 const HIGHLIGHT = new THREE.Color("#c2410c");
-const BLACK = new THREE.Color(0);
 
 function geometry({ shape, size: { x, y, z } }) {
   switch (shape) {
@@ -94,7 +93,9 @@ export function createViewer(canvas, { onHover, onPick }) {
         o.material = o.material.clone(); // builders may share materials; focus() edits them per part
         if (!builders?.[p.id]) o.material.opacity = p.opacity;
         o.material.userData.baseOpacity = o.material.opacity;
-        o.castShadow = o.receiveShadow = realistic;
+        o.material.userData.baseGlow = [o.material.emissive?.clone(), o.material.emissiveIntensity]; // e.g. a lit screen
+        o.receiveShadow = realistic;
+        o.castShadow = realistic && o.material.opacity > 0.3; // faint discs and glass casting solid shadows looks wrong
       });
       group.add(node);
       return node;
@@ -138,8 +139,12 @@ export function createViewer(canvas, { onHover, onPick }) {
     for (const n of nodes) {
       const on = ids.length === 0 || ids.includes(n.userData.part.id);
       for (const m of materialsOf(n)) {
-        m.emissive?.copy(ids.length && on ? HIGHLIGHT : BLACK);
-        if (m.emissive) m.emissiveIntensity = 0.35;
+        if (m.emissive) {
+          const [glow, glowI] = m.userData.baseGlow;
+          const lit = ids.length && on;
+          m.emissive.copy(lit ? HIGHLIGHT : glow);
+          m.emissiveIntensity = lit ? 0.35 : glowI;
+        }
         m.opacity = on ? m.userData.baseOpacity : Math.min(m.userData.baseOpacity, 0.12);
         m.transparent = m.opacity < 1;
         m.depthWrite = m.opacity >= 1;

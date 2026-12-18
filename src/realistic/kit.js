@@ -37,6 +37,7 @@ export function mesh(geo, mat, [x = 0, y = 0, z = 0] = [], [rx = 0, ry = 0, rz =
   m.rotation.set(rx, ry, rz);
   return m;
 }
+export { mergeGeometries };
 export const group = (...children) => new THREE.Group().add(...children.flat());
 
 // --- geometry ---
@@ -71,3 +72,17 @@ export const coil = (r, h, turns, tube) => new THREE.TubeGeometry(new Helix(r, h
 
 // A tube through points [[x,y,z], ...]: pipes, cables, hoses.
 export const pipe = (points, r, seg = 48) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => v3(...p))), seg, r, 16, false);
+
+// Muscle-like surface for organs: soft sheen, slightly wet.
+export const tissue = (color, opacity = 1) => {
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.45, sheen: 0.4, sheenColor: "#ff8a8a", sheenRoughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  return opacity < 1 ? see(m, opacity) : m;
+};
+export const glow = (color, intensity = 1) => new THREE.MeshStandardMaterial({ color: "#000000", emissive: color, emissiveIntensity: intensity, roughness: 0.2 });
+// Circuit board with a few chips scattered on top. w x d board, chips as [x, z, w, d] on its top face.
+export function pcb(w, h, d, color, chips = []) {
+  return group(
+    mesh(rbox(w, h, d, Math.min(h / 2, 0.1)), plastic(color, 0.6)),
+    chips.map(([x, z, cw, cd]) => mesh(rbox(cw, 0.15, cd, 0.04), plastic("#151515", 0.4), [x, h / 2 + 0.07, z])),
+  );
+}
