@@ -14,6 +14,7 @@ npm test
 
 - [x] **1. 3D viewer + demo:** a hand-built laptop you can rotate, explode with a slider, click for part info, and take a guided tour. No key needed.
 - [x] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
+- [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
 - [ ] **3. Polish + deploy:** loading and error states, example topics, mobile layout, GitHub Pages.
 - [ ] **4. Photo input:** snap a textbook diagram and get it in 3D.
 - [ ] **5. Detailed mode:** Claude writes Three.js code that runs in a sandbox, for richer models.
