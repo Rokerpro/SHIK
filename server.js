@@ -44,4 +44,4 @@ http
       send(res, 500, { error: e.message });
     }
   })
-  .listen(PORT, () => console.log(`SHIK running on http://localhost:${PORT}`));
+  .listen(PORT, "127.0.0.1", () => console.log(`SHIK running on http://localhost:${PORT}`));

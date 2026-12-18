@@ -27,11 +27,14 @@ export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // Claude API per-image limit
 
 // Validates the untrusted request body; returns an error string or null.
-export function validate({ text, image } = {}) {
+export function validate(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "Invalid body.";
+  const { text, image } = body;
   if (typeof text !== "string" && text != null) return "text must be a string";
   if (!text?.trim() && !image) return "Describe a topic or upload a photo.";
   if (text && text.length > 5000) return "Description is too long (max 5000 chars).";
   if (image) {
+    if (typeof image !== "object") return "Bad image data.";
     if (!IMAGE_TYPES.includes(image.media_type)) return "Image must be JPEG, PNG, GIF or WebP.";
     if (typeof image.data !== "string" || !/^[A-Za-z0-9+/]+=*$/.test(image.data)) return "Bad image data.";
     if (image.data.length * 0.75 > MAX_IMAGE_BYTES) return "Image too large (max 5 MB).";

@@ -8,6 +8,9 @@ test("validate input at the trust boundary", () => {
   assert.equal(validate({ text: "photosynthesis" }), null);
   assert.equal(validate({ image: { media_type: "image/jpeg", data: "QUJD" } }), null);
   assert.match(validate({}), /Describe/);
+  assert.match(validate(null), /Invalid/);
+  assert.match(validate([]), /Invalid/);
+  assert.match(validate({ text: "x", image: "str" }), /Bad image/);
   assert.match(validate({ text: "   " }), /Describe/);
   assert.match(validate({ text: 5 }), /string/);
   assert.match(validate({ text: "x".repeat(5001) }), /too long/);
