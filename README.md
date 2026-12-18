@@ -19,9 +19,20 @@ npm test
 - [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
 - [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on GitHub Pages (`npm run deploy`).
 - [x] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
+- [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [ ] **5. Photo input:** snap a textbook diagram and get it in 3D.
 - [ ] **6. AI-generated realistic scenes:** with your key, Claude writes the detailed Three.js code, which runs in a sandboxed iframe.
 
 ## How it works
 
 A scene is JSON: parts made of simple shapes (box, cylinder, sphere, cone, torus), each with a size, position, rotation, color, an `explode` offset and a description, plus tour steps that point at part ids. `src/sanitize.js` checks every scene before it's rendered. `src/viewer.js` renders it with Three.js.
+
+## 3D model credits
+
+- Human heart: [BodyParts3D](https://lifesciencedb.jp/bp3d/), Copyright © 2008 Life Science Integrated Database Center, licensed [CC BY-SA 2.1 JP](https://creativecommons.org/licenses/by-sa/2.1/jp/). The simplified `public/models/heart.glb` is shared under the same license.
+- Car engine: ["Blown 454 cid V8"](https://sketchfab.com/3d-models/blown-454-cid-v8-b7a63eeaa12d4c1d93324a4c09fc79c7) by Jorma Rysky, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Drone: ["Fpv Racing Drone Quadcopter"](https://sketchfab.com/3d-models/fpv-racing-drone-quadcopter-fa8b1ca2695e4022a9b4c70401f04b05) by eagleanurag, CC BY 4.0.
+- Bicycle: ["Old Bicycle"](https://sketchfab.com/3d-models/old-bicycle-17ab00cb733443a2b552a2b620a68087) by Tidominer, CC BY 4.0.
+- Studio lighting: Poly Haven HDRI (CC0).
+
+The models were simplified and compressed with glTF-Transform.

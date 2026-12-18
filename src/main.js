@@ -2,6 +2,7 @@ import { createViewer } from "./viewer.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
+import { MODELS, loadModel } from "./models.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
@@ -75,26 +76,29 @@ $("mode").onclick = (e) => {
   if (!b || b.dataset.mode === mode || !scene) return;
   localStorage.setItem("shik.mode", (mode = b.dataset.mode));
   renderMode();
+  if (MODELS[sceneKey]) return openBuiltin(sceneKey); // real model and simple scene have different parts
   viewer.load(scene, builders(), { keepView: true });
   viewer.setExplode(+$("explode").value);
   viewer.focus(lastFocus, false);
 };
 renderMode();
 
-// real: { builders, credit } for a downloaded model
+// real: { builders, credit } for a real model (downloaded, or built-in in Realistic mode)
+let shown = 0; // counts show() calls, so a slow model load can't replace a newer scene
 function show(data, key = null, real = null) {
+  shown++;
   sceneKey = key;
   modelBuilders = real?.builders ?? null;
-  $("mode").hidden = !!real;
+  $("mode").hidden = !!real && !key;
   const c = real?.credit;
   $("credit").hidden = !c;
   if (c) {
-    // The link comes from Sketchfab's API: only ever link to https://sketchfab.com.
+    // Library links come from Sketchfab's API: only ever link to https://sketchfab.com (or our own credits' sites).
     const url = URL.parse(c.url ?? "");
-    const safe = url?.protocol === "https:" && (url.hostname === "sketchfab.com" || url.hostname.endsWith(".sketchfab.com"));
+    const safe = url?.protocol === "https:" && (url.hostname === "sketchfab.com" || url.hostname.endsWith(".sketchfab.com") || url.hostname === "lifesciencedb.jp");
     const a = el(safe ? "a" : "span", `"${c.name}"`);
     if (safe) Object.assign(a, { href: url.href, target: "_blank", rel: "noopener noreferrer" });
-    $("credit").replaceChildren("3D model: ", a, ` by ${c.author} on Sketchfab (${c.license})`);
+    $("credit").replaceChildren("3D model: ", a, ` by ${c.author} on ${c.site ?? "Sketchfab"} (${c.license})`);
   }
   scene = sanitizeScene(data);
   $("title").textContent = scene.title;
@@ -197,7 +201,22 @@ $("examples").onclick = (e) => {
 function fromHash() {
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
-  if (s || !scene) show(s ?? SCENES.laptop, s ? key : "laptop"), status(""), markChip(s ? key : "laptop");
+  if (s || !scene) status(""), markChip(s ? key : "laptop"), openBuiltin(s ? key : "laptop");
+}
+
+// Built-in scene: the hand-built version right away, then the real model in Realistic mode once it has loaded.
+async function openBuiltin(key) {
+  show(SCENES[key], key);
+  if (mode !== "realistic" || !MODELS[key]) return;
+  const n = shown;
+  status("Loading the real 3D model…", "busy");
+  try {
+    const real = await loadModel(key);
+    if (n === shown) show(real.scene, key, real), status("");
+  } catch (e) {
+    console.error(e);
+    if (n === shown) status("Couldn't load the real 3D model, so this is the hand-built one.", "err");
+  }
 }
 addEventListener("hashchange", fromHash);
 fromHash();

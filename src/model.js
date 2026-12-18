@@ -85,11 +85,11 @@ export const describePieces = (list) =>
     })
     .join("\n");
 
-// plan: { title, summary, parts: [{ id, name, description, pieces: [index] }], tour }
+// plan: { title, summary, parts: [{ id, name, description, pieces: [index] }], tour, omit?: [index] }
 // Returns { scene, builders }: scene in the usual format (bounding boxes stand in as the simple shapes),
 // builders map each part id to its real meshes, positioned around the part's center.
 export function assemble(list, plan, { otherName = "Other pieces" } = {}) {
-  const used = new Set();
+  const used = new Set(plan.omit); // omitted pieces are left out entirely
   const parts = plan.parts
     .map((p) => ({ ...p, pieces: p.pieces.filter((i) => list[i] && !used.has(i) && used.add(i)) }))
     .filter((p) => p.pieces.length);
