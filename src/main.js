@@ -66,6 +66,7 @@ function renderTour() {
 const builders = () => (mode === "realistic" ? (REALISTIC[sceneKey] ?? {}) : null);
 function renderMode() {
   document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  $("mode").dataset.mode = mode; // moves the sliding pill
 }
 $("mode").onclick = (e) => {
   const b = e.target.closest("button[data-mode]");
