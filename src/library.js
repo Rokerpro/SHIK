@@ -1,9 +1,10 @@
 // Realistic topics from a model library: search Sketchfab, let Claude pick the best model,
 // download it with the user's own Sketchfab token, then let Claude label its pieces.
 import { z } from "zod";
+import { LoadingManager } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { askClaude } from "./ai.js";
+import { askClaude, SMALL } from "./ai.js";
 import { normalize, pieces, describePieces, assemble } from "./model.js";
 
 const API = "https://api.sketchfab.com/v3";
@@ -48,9 +49,10 @@ Plain text only, no markdown.`;
 // onStatus(text) reports progress. Returns null when the library has nothing suitable.
 export async function libraryScene(topic, { apiKey, model, sketchfabToken, onStatus = () => {} }) {
   const ask = (o) => askClaude({ apiKey, model, ...o });
+  const small = (o) => askClaude({ apiKey, model: SMALL, ...o }); // cheap model for the helper steps
 
   onStatus("Searching the model library…");
-  const { queries } = await ask({
+  const { queries } = await small({
     system: "Write 1-3 short search queries (2-4 words each) to find a 3D model of the physical object at the heart of the topic on a 3D model site. Most specific first.",
     content: `Topic: ${topic}`,
     schema: Queries,
@@ -71,7 +73,7 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
     content.push({ type: "text", text: `${i}: "${m.name}" by ${m.user?.username}. ${m.faceCount} faces. Tags: ${(m.tags ?? []).map((t) => t.name).slice(0, 10).join(", ")}. ${(m.description ?? "").slice(0, 200)}` });
     if (thumb(m)) content.push({ type: "image", source: { type: "url", url: thumb(m) } });
   });
-  const { choice } = await ask({ system: PICK_SYSTEM, content, schema: Pick, maxTokens: 4000 });
+  const { choice } = await small({ system: PICK_SYSTEM, content, schema: Pick, maxTokens: 4000 });
   const pick = candidates[choice];
   if (!pick) return null;
 
@@ -98,7 +100,9 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
 }
 
 // Pieces come out in the same order every time for the same file, so a saved plan still matches them.
-const load = async (buf) => pieces(normalize((await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "")).scene));
+// Shared models come from strangers: a file may only use data it carries, never fetch other URLs (tracking).
+const offline = new LoadingManager().setURLModifier((u) => (/^(data:|blob:)/.test(u) ? u : "data:,"));
+const load = async (buf) => pieces(normalize((await new GLTFLoader(offline).setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "")).scene));
 function build(list, plan, credit) {
   const { scene, builders } = assemble(list, plan);
   return { scene: { ...scene, credit }, builders, credit };

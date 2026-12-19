@@ -59,6 +59,7 @@
   #info { border-left:4px solid var(--accent); }
   button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--line); background:#f3eee6; padding:7px 12px; }
   button.primary, #tour-start { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; width:100%; }
+  #detail { width:100%; margin-top:.5rem; }
   button:disabled { opacity:.4; cursor:default; }
   #tour-nav { display:flex; gap:8px; }
   #tour-nav button:last-child { margin-left:auto; }
@@ -104,6 +105,10 @@
       <label>Sketchfab API token (optional, free) <input id="sftoken" type="password" autocomplete="off" placeholder="for real 3D models"></label>
       <p class="hint">With a Sketchfab token, typed topics use real artist-made 3D models instead of simple diagrams. Make a free account, then copy the token from <a href="https://sketchfab.com/settings/password" target="_blank" rel="noopener">Settings → Password &amp; API</a>.</p>
       <p class="hint">Your keys are stored only in this browser and sent only to api.anthropic.com and api.sketchfab.com. Don't use them on a shared computer.</p>
+      <div id="sync-box" hidden>
+        <label>Sync code <input id="sync" autocomplete="off" spellcheck="false"></label>
+        <p class="hint">Models you build are saved on the SHIK server under this code. Paste the same code on another device to see them there. Keep it secret: anyone with it can delete your models. Each model's own link (the address bar after you open it) lets anyone view it.</p>
+      </div>
       <div class="row"><button type="button" id="forget">Forget key</button><button type="button" id="cancel">Cancel</button><button id="save" class="primary">Save</button></div>
     </form>
   </dialog>
@@ -118,6 +123,7 @@
       <h2 id="title"></h2>
       <p class="summary" id="summary"></p>
       <button id="tour-start">▶ Take the guided tour</button>
+      <button id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes about a minute and costs a few cents on your key.">✨ Add realistic detail</button>
       <div class="box" id="tour-step" aria-live="polite"></div>
       <div id="tour-nav" hidden><button id="prev">Back</button><button id="exit">Exit</button><button id="next" class="primary">Next</button></div>
       <div class="box" id="info" aria-live="polite"></div>

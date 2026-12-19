@@ -3,7 +3,7 @@ import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
-import { saveModel, getModel, deleteModel, listModels } from "./saved.js";
+import { hasBackend, saveModel, getModel, deleteModel, listModels, syncCode, setSyncCode } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
@@ -68,6 +68,7 @@ function renderTour() {
 // A real model (from the library) has its own meshes and no simple version.
 let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene (phase 6)
+let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
 function reload() {
@@ -95,7 +96,8 @@ function show(data, key = null, real = null) {
   shown++;
   sceneKey = key;
   modelBuilders = real?.builders ?? null;
-  genBuilders = null;
+  genBuilders = genRec = null;
+  $("detail").hidden = true;
   $("mode").hidden = !!real && !key;
   const c = real?.credit;
   $("credit").hidden = !c;
@@ -149,6 +151,8 @@ function openSettings() {
   $("sftoken").value = localStorage.getItem(SKETCHFAB) ?? "";
   $("key").value = localStorage.getItem(KEY) ?? "";
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+  $("sync-box").hidden = !hasBackend;
+  if (hasBackend) $("sync").value = syncCode();
   $("settings").showModal();
 }
 $("settings-btn").onclick = openSettings;
@@ -158,6 +162,11 @@ $("save").onclick = () => {
   localStorage.setItem(KEY, $("key").value.trim());
   localStorage.setItem(MODEL, $("model").value);
   status("Key saved.");
+  const code = $("sync").value.trim();
+  if (!hasBackend || code === syncCode()) return;
+  if (!setSyncCode(code)) return status("That sync code isn't valid: copy the whole code from your other device.", "err");
+  status("Sync code saved: showing that code's models.");
+  renderSaved();
 };
 $("forget").onclick = () => {
   localStorage.removeItem(SKETCHFAB);
@@ -199,10 +208,11 @@ $("gen").onsubmit = async (e) => {
   status(photo ? "Reading your photo…" : `Building "${topic}"… this takes 30–90 seconds`, "busy");
   try {
     const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+    const ai = await import("./ai.js"); // SDK loads only when needed
+    ai.spend.usd = 0;
     const image = photo;
     if (image) {
-      const { topicFromPhoto } = await import("./ai.js");
-      const seen = await topicFromPhoto(image, { apiKey, model, hint: topic });
+      const seen = await ai.topicFromPhoto(image, { apiKey, hint: topic });
       if (!seen) throw new Error("Couldn't tell what this photo shows. Try a clearer photo, or type the topic.");
       topic = seen;
       status(`Building "${topic}" from your photo… this takes 30–90 seconds`, "busy");
@@ -214,34 +224,25 @@ $("gen").onsubmit = async (e) => {
       real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: (s) => status(s, "busy") });
       if (!real) status("No good real model found, so building a simple diagram instead…", "busy");
     }
-    const { generateScene } = await import("./ai.js");
-    const data = real ? real.scene : await generateScene(topic, { apiKey, model, image });
+    const data = real ? real.scene : await ai.generateScene(topic, { apiKey, model, image });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.";
     const rec = { title: scene.title, data: scene, ...real?.saved };
-    if (!real && mode === "realistic") {
-      const n = shown;
-      status("Adding realistic detail… about a minute more", "busy");
+    if (!real) (genRec = { rec }), ($("detail").hidden = false); // realistic detail is a second, paid step: only on request
+    if (hasBackend)
       try {
-        const [{ generateDetail }, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
-        rec.detail = await generateDetail(scene, { apiKey, model });
-        if (n === shown) (genBuilders = buildDetail(rec.detail)), reload();
+        const id = await saveModel(rec);
+        if (genRec?.rec === rec) genRec.id = id;
+        history.replaceState(null, "", `#m/${id}`); // the share link
+        renderSaved();
       } catch (err) {
         console.error(err);
-        note = `Couldn't add realistic detail (${err.message}), so these are simple shapes.`;
+        note ||= `Couldn't save this model (${err.message})`;
       }
-    }
-    try {
-      await saveModel(rec);
-      renderSaved();
-    } catch (err) {
-      console.error(err);
-      note ||= "Couldn't save this model in your browser (storage full or blocked).";
-    }
-    status(note, note.startsWith("Couldn't") ? "err" : "");
+    status(`${costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
     status(err.message, "err");
@@ -250,14 +251,58 @@ $("gen").onsubmit = async (e) => {
   }
 };
 
+const costNote = (usd) => `Cost about ${usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`} on your key.`;
+
+// Phase 6 on request: Claude swaps each simple shape of the diagram on screen for realistic detail.
+$("detail").onclick = async () => {
+  const apiKey = localStorage.getItem(KEY);
+  if (busy || !genRec) return;
+  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  const g = genRec;
+  const n = shown;
+  busy = $("go").disabled = $("detail").disabled = true;
+  status("Adding realistic detail… about a minute", "busy");
+  try {
+    const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
+    ai.spend.usd = 0;
+    g.rec.detail = await ai.generateDetail(g.rec.data, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
+    let note = "";
+    if (n === shown) {
+      genBuilders = buildDetail(g.rec.detail);
+      $("detail").hidden = true;
+      if (mode !== "realistic") localStorage.setItem("shik.mode", (mode = "realistic")), renderMode();
+      reload();
+    }
+    if (hasBackend)
+      try {
+        // shortcut: the server has no update, so save a new copy and drop the old one (its link changes)
+        const old = g.id;
+        g.id = await saveModel(g.rec);
+        if (old) deleteModel(old).catch(console.error);
+        if (n === shown) history.replaceState(null, "", `#m/${g.id}`);
+        renderSaved();
+      } catch (err) {
+        console.error(err);
+        note = `Couldn't save the detail (${err.message})`;
+      }
+    status(`${costNote(ai.spend.usd)} ${note}`, note ? "err" : "");
+  } catch (err) {
+    console.error(err);
+    if (n === shown) status(`Couldn't add realistic detail (${err.message}).`, "err");
+  } finally {
+    busy = $("go").disabled = $("detail").disabled = false;
+  }
+};
+
 $("examples").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
   if (b && !busy) location.hash = b.dataset.scene;
 };
 
-// The user's saved models: a chip to reopen each one, × to delete it.
+// The user's saved models (on our server, see saved.js): a chip to reopen each one, × to delete it.
 async function renderSaved() {
-  const list = await listModels().catch(() => []); // private windows can block storage: just show nothing
+  if (!hasBackend) return;
+  const list = await listModels().catch((e) => (console.error(e), [])); // server down: just show nothing
   $("saved").replaceChildren(
     ...(list.length ? ["Saved:"] : []),
     ...list.map(({ id, title }) => {
@@ -267,39 +312,44 @@ async function renderSaved() {
       const del = el("button", "×", "del");
       Object.assign(del, { type: "button", title: `Delete "${title}"` });
       del.setAttribute("aria-label", `Delete saved model ${title}`);
-      del.onclick = async () => confirm(`Delete "${title}"?`) && (await deleteModel(id), renderSaved());
+      del.onclick = async () => {
+        if (!confirm(`Delete "${title}"? Its share link stops working too.`)) return;
+        await deleteModel(id).catch((e) => status(`Couldn't delete it (${e.message})`, "err"));
+        renderSaved();
+      };
       return el("span", "", "chip").appendChild(open).parentNode.appendChild(del).parentNode;
     }),
   );
 }
 
+// Open a saved model: one of the user's, or anyone's through a share link (#m/<id>).
 async function openSaved(id) {
   if (busy) return;
   const n = ++shown; // claims the screen now, so an older pending load can't replace this one
   try {
-    status("Opening your saved model…", "busy");
-    const rec = await getModel(id);
-    if (!rec) return status(""), renderSaved();
+    status("Opening the model…", "busy");
+    const rec = await getModel(id); // from the server, so possibly someone else's: checked like Claude's output
     const real = rec.glb ? await (await import("./library.js")).savedScene(rec) : null;
-    const detail = rec.detail && (await import("./realistic/generated.js")).buildDetail(rec.detail);
+    const [{ buildDetail }, { sanitizeDetail }] = await Promise.all([import("./realistic/generated.js"), import("./detail.js")]);
     if (n !== shown) return; // the user opened something else meanwhile
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", `#m/${id}`);
     markChip(null);
     show(real?.scene ?? rec.data, null, real);
-    if (detail) (genBuilders = detail), reload();
+    if (!real && rec.detail) (genBuilders = buildDetail(sanitizeDetail(rec.detail, new Set(scene.parts.map((p) => p.id))))), reload();
     status("");
   } catch (e) {
     console.error(e);
-    if (n === shown) status("Couldn't open that saved model.", "err");
+    if (n === shown) status(`Couldn't open that model (${e.message})`, "err");
   }
 }
 renderSaved();
 
-// Built-in scenes have shareable links: #engine, #heart, ...
+// Built-in scenes have shareable links: #engine, #heart, ... and saved models #m/<id>.
 function fromHash() {
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
   if (s || !scene) status(""), markChip(s ? key : "laptop"), openBuiltin(s ? key : "laptop");
+  if (key.startsWith("m/") && hasBackend) openSaved(key.slice(2));
 }
 
 // Built-in scene: the hand-built version right away, then the real model in Realistic mode once it has loaded.

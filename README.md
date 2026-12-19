@@ -22,7 +22,7 @@ npm test
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic built as a diagram gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
-- [x] **Saved models:** every model you build is saved in your browser (IndexedDB, nothing uploaded) and listed under the examples as a chip to reopen; × deletes it. Saved library models reopen without calling Claude or Sketchfab again.
+- [x] **Saved models (backend):** every model you build is saved on the SHIK server (`worker/`: a Cloudflare Worker + R2) under a random sync code kept in your browser. No account: paste the code in ⚙ Key on another device to see your models there. Each model gets a share link (`#m/<id>`) anyone can open; only the code's owner can delete. Saved real models reopen without calling Claude or Sketchfab.
 
 ## How it works
 
@@ -37,3 +37,18 @@ A scene is JSON: parts made of simple shapes (box, cylinder, sphere, cone, torus
 - Studio lighting: Poly Haven HDRI (CC0).
 
 The models were simplified and compressed with glTF-Transform.
+
+## Backend (saved models)
+
+`worker/` is a Cloudflare Worker that stores models in an R2 bucket. Saving is off until the site is built with its URL.
+
+```bash
+npx wrangler login
+npx wrangler r2 bucket create shik-models
+npx wrangler deploy -c worker/wrangler.toml     # prints https://shik-api.<you>.workers.dev
+echo "VITE_API=https://shik-api.<you>.workers.dev" > .env.production
+npm run deploy                                   # rebuild the site with saving on
+npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
+```
+
+Limits: 100 models per sync code, 40 MB per model file, 10 saves a minute per IP. Allowed site origins are in `worker/wrangler.toml`.
