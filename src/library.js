@@ -30,14 +30,16 @@ const Plan = z.object({
   summary: z.string(),
   parts: z.array(z.object({ id: z.string(), name: z.string(), description: z.string(), pieces: z.array(z.number().int()) })),
   tour: z.array(z.object({ title: z.string(), text: z.string(), focus: z.array(z.string()) })),
+  omit: z.array(z.number().int()),
 });
 
 const PICK_SYSTEM = `You choose a 3D model for an interactive "how it works" explainer where the model is exploded into labeled parts.
-Prefer, in order: models that actually show the topic; realistic over stylized or low-poly; models with separate parts or visible internals (cutaways, assemblies, exploded views) over single solid shells; complete objects over fragments.
+Prefer, in order: models that actually show the topic; realistic over stylized or low-poly; models with separate parts or visible internals (cutaways, assemblies) over single solid shells; complete objects over fragments; one copy of the object over scenes showing it twice or more (e.g. assembled next to exploded, or color variants side by side).
 Reply with the index of the best candidate, or -1 if none of them really shows the topic.`;
 
 const LABEL_SYSTEM = `You turn a real 3D model into an interactive "how it works" lesson. The model is already split into numbered pieces; you see each piece's name from the file, its center and size (the whole model is about 60 units across, y is up), and its material names. Names can be meaningless (like "Object_12"): then use position, size, materials and the picture.
 Group the pieces into 4-25 meaningful parts a learner would care about. Every part lists the piece numbers it is made of; a piece belongs to at most one part. Leave out pieces you can't identify (they become "Other pieces").
+The file may hold more than one copy of the object (e.g. an assembled and an exploded version side by side, or variants in different colors), or extras like a ground plane, stand, backdrop or text labels. Keep only the single most complete copy: list the piece numbers of every other copy and of those extras in omit (empty if there are none).
 Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence description of what it does and why it matters. Only name parts you are confident about; don't invent internals the model doesn't have.
 title: a short title for the lesson. summary: 1-2 sentences on what the thing is and does.
 tour: 4-8 steps that teach how the thing works, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
