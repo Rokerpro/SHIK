@@ -679,7 +679,7 @@ async function openBuiltin(key) {
 }
 addEventListener("hashchange", fromHash);
 (async () => {
-  const back = hasBackend && (await finishSignIn());
+  const back = hasBackend && (await finishSignIn((name, n) => confirm(`Move the ${n} model${n > 1 ? "s" : ""} saved in this browser into ${name}'s account?`)));
   fromHash();
   if (back?.error) status(back.error, "err");
   else if (back) status("Signed in. Your models are saved to your account.");

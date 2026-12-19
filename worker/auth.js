@@ -1,23 +1,30 @@
 // Accounts: sign in with Google or GitHub (OAuth 2.0 authorization code flow). We never see a password.
 //   GET  /auth/providers               -> ["google", "github"] (the ones configured with secrets)
-//   GET  /auth/:provider?return=<url>  -> redirect to the provider (return must be an allowed site origin)
-//   GET  /auth/:provider/callback      -> redirect back to the site with #login=<session token>
+//   GET  /auth/:provider?return=<url>&nonce=<n> -> redirect to the provider (return must be an allowed site origin)
+//   GET  /auth/:provider/callback      -> redirect back to the site with #login=<session token>&n=<nonce>
 //   GET  /auth/me      (session)       -> { name, avatar, provider }
 //   POST /auth/logout  (session)       -> ends the session
-//   POST /auth/claim   (session, X-Sync-Code) -> moves models saved under an old sync code into the account
+//   GET  /auth/claim   (session, X-Sync-Code) -> { count } of models saved under an old sync code
+//   POST /auth/claim   (session, X-Sync-Code) -> moves them into the account
 // KV: st/<state> (10 min), s/<sha256(token)> (session, 30 days), a/<old owner> = account owner (claimed sync code).
 // The session token goes back in the URL fragment: browsers never send fragments to servers or in Referer,
 // and the page removes it from the address bar at once.
+// Login CSRF: a sign-in only completes in the browser that started it. The callback needs the state cookie
+// set on this origin at the start, and the site accepts a token only with the nonce it made for that sign-in.
 
 const SESSION_TTL = 30 * 24 * 3600;
 const STATE = /^[A-Za-z0-9_-]{43}$/;
+const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
+const COOKIE = "shik_oauth";
+const cookieOf = (req) => req.headers.get("Cookie")?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`))?.[1];
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 
 export const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const random = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_" })[c] ?? "");
 const json = (body, status = 200) => Response.json(body, { status });
 const fail = (status, error) => json({ error }, status);
-const redirect = (url) => new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+const redirect = (url, cookie) =>
+  new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store", "Set-Cookie": `${COOKIE}=${cookie}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=${cookie ? 600 : 0}` } });
 
 const PROVIDERS = {
   google: {
@@ -58,24 +65,26 @@ async function start(req, env, provider) {
   const p = PROVIDERS[provider];
   const { id } = creds(env, provider);
   const back = safeReturn(new URL(req.url).searchParams.get("return"), env);
+  const nonce = new URL(req.url).searchParams.get("nonce") ?? "";
   if (!back) return fail(400, "Bad return address.");
+  if (!NONCE.test(nonce)) return fail(400, "Bad sign-in request.");
   if (!id) return fail(503, `${provider} sign-in isn't set up on this server.`);
   // Each click writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
   if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${req.headers.get("CF-Connecting-IP") ?? "?"}` })).success) return fail(429, "Too many sign-in attempts, try again in a minute.");
   const state = random();
-  await env.KV.put(`st/${state}`, JSON.stringify({ provider, back }), { expirationTtl: 600 });
+  await env.KV.put(`st/${state}`, JSON.stringify({ provider, back, nonce }), { expirationTtl: 600 });
   const q = new URLSearchParams({ client_id: id, redirect_uri: `${new URL(req.url).origin}/auth/${provider}/callback`, response_type: "code", state, ...p.extra });
   if (p.scope) q.set("scope", p.scope);
-  return redirect(`${p.authorize}?${q}`);
+  return redirect(`${p.authorize}?${q}`, state);
 }
 
 async function callback(req, env, provider) {
   const url = new URL(req.url);
   const state = url.searchParams.get("state") ?? "";
   const saved = STATE.test(state) ? await env.KV.get(`st/${state}`, "json") : null;
-  if (!saved || saved.provider !== provider) return fail(400, "This sign-in link expired. Go back to SHIK and try again.");
+  if (!saved || saved.provider !== provider || cookieOf(req) !== state) return fail(400, "This sign-in link expired or was started in another browser. Go back to SHIK and try again.");
   await env.KV.delete(`st/${state}`); // one use only
-  const back = (msg) => redirect(`${saved.back}#${msg}`);
+  const back = (msg) => redirect(`${saved.back}#${msg}&n=${saved.nonce}`, "");
   const code = url.searchParams.get("code");
   if (!code) return back("login-error=cancelled");
 
@@ -103,6 +112,7 @@ async function claim(req, env, session, listOf) {
   if (!TOKEN.test(code)) return fail(400, "Bad sync code.");
   const old = await sha256(code);
   const models = await listOf(env, old);
+  if (req.method === "GET") return json({ count: models.length });
   if (!models.length) return json({ moved: 0 });
   const mine = await listOf(env, session.owner);
   const ids = new Set(mine.map((m) => m.id));
@@ -122,6 +132,6 @@ export async function authRoute(req, env, [provider, sub], listOf) {
     await env.KV.delete(`s/${await sha256(req.headers.get("Authorization").slice(7))}`);
     return new Response(null, { status: 204 });
   }
-  if (req.method === "POST" && provider === "claim") return claim(req, env, session, listOf);
+  if (provider === "claim" && (req.method === "GET" || req.method === "POST")) return claim(req, env, session, listOf);
   return fail(404, "Not found.");
 }

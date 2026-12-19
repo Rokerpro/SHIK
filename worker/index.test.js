@@ -74,11 +74,14 @@ test("bad input and CORS", async () => {
 
 test("GitHub sign-in: state, safe return address, session", async () => {
   assert.deepEqual(await (await call("GET", "/auth/providers")).json(), ["github"]);
-  assert.equal((await call("GET", "/auth/github?return=https://evil.test/")).status, 400);
-  assert.equal((await call("GET", "/auth/google?return=https://site.test/")).status, 503); // no secrets set
+  const N = "n".repeat(32);
+  assert.equal((await call("GET", `/auth/github?return=https://evil.test/&nonce=${N}`)).status, 400);
+  assert.equal((await call("GET", "/auth/github?return=https://site.test/")).status, 400); // no nonce
+  assert.equal((await call("GET", `/auth/google?return=https://site.test/&nonce=${N}`)).status, 503); // no secrets set
 
-  const start = await call("GET", "/auth/github?return=https://site.test/SHIK/?x=1");
+  const start = await call("GET", `/auth/github?return=https://site.test/SHIK/?x=1&nonce=${N}`);
   assert.equal(start.status, 302);
+  assert.match(start.headers.get("Set-Cookie"), /^shik_oauth=[\w-]{43}; Path=\/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
   const to = new URL(start.headers.get("Location"));
   assert.equal(to.origin + to.pathname, "https://github.com/login/oauth/authorize");
   assert.equal(to.searchParams.get("redirect_uri"), "https://api.test/auth/github/callback");
@@ -94,12 +97,16 @@ test("GitHub sign-in: state, safe return address, session", async () => {
     return Response.json({ id: 42, login: "octo", name: "", avatar_url: "javascript:alert(1)" });
   };
   try {
-    assert.equal((await call("GET", "/auth/github/callback?code=c&state=wrong")).status, 400);
-    const back = await call("GET", `/auth/github/callback?code=c&state=${state}`);
+    const cookie = { Cookie: `other=1; shik_oauth=${state}` };
+    assert.equal((await call("GET", "/auth/github/callback?code=c&state=wrong", { headers: cookie })).status, 400);
+    // Login CSRF: the right state from a browser that didn't start the sign-in is refused.
+    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`)).status, 400);
+    const back = await call("GET", `/auth/github/callback?code=c&state=${state}`, { headers: cookie });
     const loc = back.headers.get("Location");
-    assert.match(loc, /^https:\/\/site\.test\/SHIK\/#login=[\w-]{43}$/); // query dropped, token in the fragment
-    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`)).status, 400); // state is single-use
-    const token = loc.split("=")[1];
+    assert.match(loc, new RegExp(`^https://site\\.test/SHIK/#login=[\\w-]{43}&n=${N}$`)); // query dropped, token in the fragment
+    assert.match(back.headers.get("Set-Cookie"), /Max-Age=0/);
+    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`, { headers: cookie })).status, 400); // state is single-use
+    const token = loc.match(/login=([\w-]+)/)[1];
     assert.deepEqual(await (await call("GET", "/auth/me", { token })).json(), { name: "octo", avatar: null, provider: "github" });
     assert.equal((await call("POST", "/auth/logout", { token })).status, 204);
     assert.equal((await call("GET", "/auth/me", { token })).status, 401);
@@ -114,6 +121,7 @@ test("claiming an old sync code moves its models into the account", async () => 
   await env.KV.put("m/00000000-0000-0000-0000-000000000001.json", JSON.stringify({ title: "Old", data: {}, owner: old }));
   await env.KV.put(`u/${old}`, JSON.stringify([{ id: "00000000-0000-0000-0000-000000000001", title: "Old" }]));
   assert.equal((await call("POST", "/auth/claim", { headers: { "X-Sync-Code": code } })).status, 401); // must be signed in
+  assert.deepEqual(await (await call("GET", "/auth/claim", { token: A, headers: { "X-Sync-Code": code } })).json(), { count: 1 });
   assert.deepEqual(await (await call("POST", "/auth/claim", { token: A, headers: { "X-Sync-Code": code } })).json(), { moved: 1 });
   assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id: "00000000-0000-0000-0000-000000000001", title: "Old" }]);
   assert.deepEqual(await (await call("POST", "/auth/claim", { token: B, headers: { "X-Sync-Code": code } })).json(), { moved: 0 }); // only once

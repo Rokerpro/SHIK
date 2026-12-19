@@ -8,6 +8,7 @@ export const hasBackend = !!API;
 const SESSION = "shik.session"; // encrypted like the API key
 const OLD_SYNC = "shik.sync"; // the pre-account sync code: claimed into the account on first sign-in
 const RETURN = "shik.return";
+const NONCE = "shik.nonce"; // proves a #login= link comes from a sign-in this tab started (login CSRF)
 
 let token = null;
 const loaded = getSecret(SESSION).then((t) => (token = t), () => null);
@@ -28,23 +29,33 @@ export const me = async () => (await signedIn()) ? (await call("/auth/me")).json
 
 // Off to Google/GitHub; they send the browser back here with #login=<token>.
 export function signIn(provider, returnHash = "") {
+  const nonce = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(RETURN, returnHash);
-  location.href = `${API}/auth/${provider}?return=${encodeURIComponent(location.origin + location.pathname)}`;
+  sessionStorage.setItem(NONCE, nonce);
+  location.href = `${API}/auth/${provider}?${new URLSearchParams({ return: location.origin + location.pathname, nonce })}`;
 }
 
 // On page load: take the session token out of the address bar, store it encrypted, and claim any
-// models saved under this browser's old sync code. Returns { error } or { hash } (where to go next), or null.
-export async function finishSignIn() {
-  const m = location.hash.match(/^#login(-error)?=([\w-]+)$/);
-  if (!m) return null;
+// models saved under this browser's old sync code (after confirm(name) says yes).
+// Returns { error } or { hash } (where to go next), or null.
+export async function finishSignIn(confirm) {
+  const m = location.hash.match(/^#login(-error)?=([\w-]+)&n=([\w-]+)$/);
+  if (!m && !location.hash.startsWith("#login")) return null;
   const hash = sessionStorage.getItem(RETURN) ?? "";
+  const nonce = sessionStorage.getItem(NONCE);
   sessionStorage.removeItem(RETURN);
+  sessionStorage.removeItem(NONCE);
   history.replaceState(null, "", location.pathname + hash); // the token leaves the address bar and history now
+  // A token this tab didn't ask for (e.g. a link someone sent) would sign you into their account: refuse it.
+  if (!m || !nonce || m[3] !== nonce) return { error: "That sign-in link wasn't started here, so it was ignored. Use Sign in instead.", hash };
   if (m[1]) return { error: m[2] === "cancelled" ? "Sign-in was cancelled." : "Sign-in failed. Please try again.", hash };
   await setSecret(SESSION, m[2]);
   token = m[2];
   const old = localStorage.getItem(OLD_SYNC);
-  if (old)
+  if (!old) return { hash };
+  const [user, { count } = {}] = await Promise.all([me(), call("/auth/claim", { headers: { "X-Sync-Code": old } }).then((r) => r.json(), () => ({}))]);
+  if (!count) localStorage.removeItem(OLD_SYNC); // nothing was ever saved under it
+  else if (user && confirm(user.name, count))
     try {
       await call("/auth/claim", { method: "POST", headers: { "X-Sync-Code": old } });
       localStorage.removeItem(OLD_SYNC);
