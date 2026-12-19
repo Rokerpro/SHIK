@@ -36,6 +36,18 @@ Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence descri
 tour: 4-8 steps that teach how the thing works or is put together, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
 Plain text only, no markdown.`;
 
+// Small helper steps (photo topic, search queries, picking a model) don't need the big model.
+export const SMALL = "claude-haiku-5-5";
+
+// $ per million tokens: [input, output, cache read]. Cache writes cost 1.25x input.
+// shortcut: a refusal fallback may bill another model's price, so the total is approximate.
+const PRICE = { "claude-opus-5-5": [4, 20, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] };
+export const spend = { usd: 0 }; // running total of what this page's calls cost; callers reset it
+export function cost(model, u) {
+  const [i, o, r] = PRICE[model] ?? PRICE["claude-opus-5-5"];
+  return (i * (u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0)) + r * (u.cache_read_input_tokens ?? 0) + o * u.output_tokens) / 1e6;
+}
+
 // One structured-output call to Claude with the user's own key. Returns the parsed object.
 export async function askClaude({ apiKey, model, system, content, schema, maxTokens = 16000 }) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true }); // BYO key: lives only in this browser
@@ -43,7 +55,7 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
     model,
     max_tokens: maxTokens,
     output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
-    system,
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], // same system prompt every time: reads cost 1/10-1/20
     messages: [{ role: "user", content }],
   };
   if (model !== "claude-haiku-5-5") Object.assign(params, { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }); // Haiku has no server-side fallback
@@ -59,6 +71,7 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
     if (e instanceof Anthropic.APIError) throw new Error(e.error?.error?.message || e.message);
     throw e;
   }
+  spend.usd += cost(res.model ?? model, res.usage);
   if (res.stop_reason === "refusal") throw new Error("Claude declined this topic. Try rephrasing.");
   if (res.stop_reason === "max_tokens" || !res.parsed_output) throw new Error("The model ran out of room. Try a simpler topic.");
   return res.parsed_output;
@@ -73,10 +86,10 @@ export async function generateScene(topic, { apiKey, model, image = null }) {
 const Topic = z.object({ topic: z.string() });
 
 // What a photo (textbook diagram, object, sketch) shows, as a short topic. "" when it shows nothing explainable.
-export async function topicFromPhoto(image, { apiKey, model, hint = "" }) {
+export async function topicFromPhoto(image, { apiKey, hint = "" }) {
   const { topic } = await askClaude({
     apiKey,
-    model,
+    model: SMALL,
     system: "The user photographed something they want explained in 3D: often a textbook diagram, sometimes a real object or a sketch. Name the physical object or system it shows in 2-6 words (e.g. \"human eye\", \"four-stroke engine cylinder\"). If it shows nothing that could be explained as a 3D object, reply with an empty topic.",
     content: [image, { type: "text", text: hint ? `The user adds: ${hint}` : "What does this show?" }],
     schema: Topic,
