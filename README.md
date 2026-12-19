@@ -40,6 +40,16 @@ A scene is JSON: parts made of simple shapes (box, cylinder, sphere, cone, torus
 
 The models were simplified and compressed with glTF-Transform.
 
+## Hosting on Cloudflare
+
+One Worker (`worker/`) serves both the website (`dist/`, as static assets from Cloudflare's edge) and the API, at https://shik-api.roneshmhr123.workers.dev. Free plan, no card.
+
+```bash
+npm run deploy:cf      # test, build, then wrangler deploy (site + API together)
+```
+
+`npm run deploy` still publishes the same build to GitHub Pages, which keeps working against the same API.
+
 ## Backend (saved models)
 
 `worker/` is a Cloudflare Worker that stores models in Workers KV (free plan, no card; the namespace id is in `worker/wrangler.toml`). Saving is off until the site is built with its URL.

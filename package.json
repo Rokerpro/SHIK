@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "bash scripts/deploy.sh",
+    "deploy:cf": "npm test && npm run build && wrangler deploy -c worker/wrangler.toml",
     "dev:api": "wrangler dev -c worker/wrangler.toml"
   },
   "keywords": [],
