@@ -1,5 +1,4 @@
-# SHIK backend. One-time setup: npx wrangler r2 bucket create shik-models
-# Deploy: npm run deploy:api   Local: npm run dev:api (local R2 simulation, http://localhost:8787)
+# SHIK backend (see README "Backend"). Local: npm run dev:api (local KV simulation, http://localhost:8787)
 name = "shik-api"
 main = "index.js"
 compatibility_date = "2026-12-01"
@@ -7,11 +6,11 @@ compatibility_date = "2026-12-01"
 [vars]
 ALLOWED_ORIGINS = "https://rokerpro.github.io,http://localhost:5173"
 
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "shik-models"
+[[kv_namespaces]]
+binding = "KV"
+id = "07f5265bf44b4bf4af9246344589b70e"
 
-# Saves per visitor IP, so one person can't fill the bucket by making new sync codes.
+# Saves per visitor IP, so one person can't fill storage by making new sync codes.
 [[ratelimits]]
 name = "UPLOADS"
 namespace_id = "1001"

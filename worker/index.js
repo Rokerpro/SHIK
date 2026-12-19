@@ -1,13 +1,14 @@
-// SHIK backend: stores users' generated models in R2 so they sync across devices and can be shared by link.
+// SHIK backend: stores users' generated models in Workers KV so they sync across devices and can be shared by link.
 // No accounts: the browser makes a random sync code; we only ever store its SHA-256 (the owner id).
 //   POST   /models          (sync code) form: meta = JSON { title, data, detail?, plan?, credit? }, glb = file?  -> { id }
 //   GET    /models          (sync code) -> [{ id, title }] oldest first
 //   GET    /models/:id      public: anyone with the id (the share link) can view -> meta JSON
 //   GET    /models/:id/glb  public -> the downloaded 3D file
 //   DELETE /models/:id      (sync code) owner only
-// R2 keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner>/<time>-<id> (the owner's list; title in customMetadata).
+// KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON: a read, not a KV list,
+// because the free plan allows only 1,000 lists a day).
 
-export const LIMITS = { meta: 1e6, glb: 40e6, perOwner: 100 };
+export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100 }; // KV values max out at 25 MiB
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 const ID = /^[0-9a-f-]{36}$/;
 
@@ -21,16 +22,9 @@ async function ownerOf(req) {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function listKeys(bucket, owner) {
-  const out = [];
-  let cursor;
-  do {
-    const page = await bucket.list({ prefix: `u/${owner}/`, cursor, include: ["customMetadata"] });
-    out.push(...page.objects);
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return out;
-}
+// shortcut: read-modify-write, so two saves from one sync code in the same second can drop one from the list
+// (the model itself is still stored); fine for one person's clicks, move to D1 if that ever matters.
+const listOf = async (env, owner) => (await env.KV.get(`u/${owner}`, "json")) ?? [];
 
 async function create(req, env, owner) {
   if (env.UPLOADS && !(await env.UPLOADS.limit({ key: req.headers.get("CF-Connecting-IP") ?? "?" })).success) return fail(429, "Too many saves, try again in a minute.");
@@ -55,23 +49,25 @@ async function create(req, env, owner) {
     glbBuf = await glb.arrayBuffer();
     if (new TextDecoder().decode(glbBuf.slice(0, 4)) !== "glTF") return fail(400, "Not a glTF model.");
   }
-  if ((await listKeys(env.BUCKET, owner)).length >= LIMITS.perOwner) return fail(409, `You can save up to ${LIMITS.perOwner} models. Delete some first.`);
+  const list = await listOf(env, owner);
+  if (list.length >= LIMITS.perOwner) return fail(409, `You can save up to ${LIMITS.perOwner} models. Delete some first.`);
 
   const id = crypto.randomUUID();
   const { data, detail = null, plan = null, credit = null } = meta;
   // The browser re-checks all of this when it opens a model (sanitizeScene, sanitizeDetail, assemble).
-  await env.BUCKET.put(`m/${id}.json`, JSON.stringify({ title, data, detail, plan, credit, glb: !!glbBuf, owner }));
-  if (glbBuf) await env.BUCKET.put(`m/${id}.glb`, glbBuf, { httpMetadata: { contentType: "model/gltf-binary" } });
-  await env.BUCKET.put(`u/${owner}/${Date.now().toString().padStart(15, "0")}-${id}`, "", { customMetadata: { title } });
+  await env.KV.put(`m/${id}.json`, JSON.stringify({ title, data, detail, plan, credit, glb: !!glbBuf, owner }));
+  if (glbBuf) await env.KV.put(`m/${id}.glb`, glbBuf);
+  await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title }]));
   return json({ id }, 201);
 }
 
 async function remove(env, owner, id) {
-  const obj = await env.BUCKET.get(`m/${id}.json`);
-  if (!obj) return fail(404, "Not found.");
-  if ((await obj.json()).owner !== owner) return fail(403, "Not your model.");
-  const mine = (await listKeys(env.BUCKET, owner)).filter((o) => o.key.endsWith(`-${id}`)).map((o) => o.key);
-  await env.BUCKET.delete([`m/${id}.json`, `m/${id}.glb`, ...mine]);
+  const meta = await env.KV.get(`m/${id}.json`, "json");
+  if (!meta) return fail(404, "Not found.");
+  if (meta.owner !== owner) return fail(403, "Not your model.");
+  await env.KV.put(`u/${owner}`, JSON.stringify((await listOf(env, owner)).filter((m) => m.id !== id)));
+  await env.KV.delete(`m/${id}.json`);
+  if (meta.glb) await env.KV.delete(`m/${id}.glb`);
   return new Response(null, { status: 204 });
 }
 
@@ -80,19 +76,19 @@ async function route(req, env) {
   if (root !== "models" || (id && !ID.test(id)) || (sub && sub !== "glb")) return fail(404, "Not found.");
 
   if (req.method === "GET" && id) {
-    const obj = await env.BUCKET.get(`m/${id}.${sub ? "glb" : "json"}`);
-    if (!obj) return fail(404, "Not found.");
-    if (sub) return new Response(obj.body, { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=31536000, immutable" } });
-    const { owner, ...meta } = await obj.json(); // never hand out the owner id
-    return json({ id, ...meta });
+    if (sub) {
+      const glb = await env.KV.get(`m/${id}.glb`, "arrayBuffer");
+      return glb ? new Response(glb, { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=31536000, immutable" } }) : fail(404, "Not found.");
+    }
+    const meta = await env.KV.get(`m/${id}.json`, "json");
+    if (!meta) return fail(404, "Not found.");
+    const { owner, ...rest } = meta; // never hand out the owner id
+    return json({ id, ...rest });
   }
 
   const owner = await ownerOf(req);
   if (!owner) return fail(401, "Missing or bad sync code.");
-  if (req.method === "GET" && !id) {
-    const list = await listKeys(env.BUCKET, owner);
-    return json(list.map((o) => ({ id: o.key.slice(-36), title: o.customMetadata?.title ?? "" })));
-  }
+  if (req.method === "GET" && !id) return json(await listOf(env, owner));
   if (req.method === "POST" && !id) return create(req, env, owner);
   if (req.method === "DELETE" && id && !sub) return remove(env, owner, id);
   return fail(405, "Method not allowed.");

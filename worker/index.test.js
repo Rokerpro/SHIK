@@ -2,31 +2,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./index.js";
 
-// Just enough of the R2 API for the worker.
-function bucket() {
+// Just enough of the KV API for the worker.
+function kv() {
   const m = new Map();
   return {
     m,
-    async put(key, v, o = {}) {
-      m.set(key, { body: typeof v === "string" ? v : new Uint8Array(v), customMetadata: o.customMetadata });
+    async put(key, v) {
+      m.set(key, typeof v === "string" ? v : new Uint8Array(v).slice().buffer);
     },
-    async get(key) {
-      const o = m.get(key);
-      return o && { body: o.body, json: async () => JSON.parse(o.body) };
+    async get(key, type) {
+      const v = m.get(key);
+      return v === undefined ? null : type === "json" ? JSON.parse(v) : v;
     },
-    async delete(keys) {
-      [keys].flat().forEach((k) => m.delete(k));
-    },
-    async list({ prefix }) {
-      const objects = [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key, customMetadata: m.get(key).customMetadata }));
-      return { objects, truncated: false };
+    async delete(key) {
+      m.delete(key);
     },
   };
 }
 
 const A = "a".repeat(43);
 const B = "b".repeat(43);
-const env = { BUCKET: bucket(), ALLOWED_ORIGINS: "https://site.test" };
+const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test" };
 const call = (method, path, { token, body, origin } = {}) =>
   worker.fetch(new Request(`https://api.test${path}`, { method, body, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }) } }), env);
 const form = (meta, glb) => {
@@ -52,7 +48,7 @@ test("save, list, open, share and delete a model", async () => {
   assert.equal((await call("DELETE", `/models/${id}`, { token: B })).status, 403);
   assert.equal((await call("DELETE", `/models/${id}`, { token: A })).status, 204);
   assert.equal((await call("GET", `/models/${id}`)).status, 404);
-  assert.equal(env.BUCKET.m.size, 0);
+  assert.deepEqual([...env.KV.m.keys()].filter((k) => k.startsWith("m/")), []);
 });
 
 test("model files must be glTF and come with a plan", async () => {

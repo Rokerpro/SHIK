@@ -8,7 +8,7 @@ import { askClaude, SMALL } from "./ai.js";
 import { normalize, pieces, describePieces, assemble } from "./model.js";
 
 const API = "https://api.sketchfab.com/v3";
-const MAX_BYTES = 40e6; // bigger downloads take too long and can run phones out of memory
+const MAX_BYTES = 25e6; // the backend can store files up to 25 MB (KV); bigger ones also load slowly on phones
 
 // Displaying a model is fine under every Sketchfab license except "no derivatives" (we take it apart).
 const usable = (m) => !m.isAgeRestricted && !/NoDeriv/i.test(m.license?.label ?? "") && (m.archives?.glb?.size ?? Infinity) <= MAX_BYTES;
