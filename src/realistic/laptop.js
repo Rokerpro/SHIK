@@ -1,5 +1,5 @@
 // Realistic models for the laptop scene (local frames match scenes/laptop.js).
-import { THREE, PI, M, plastic, see, mesh, group, rbox, cyl, ring, mergeGeometries, glow, pcb } from "./kit.js";
+import { THREE, PI, M, plastic, mesh, group, rbox, cyl, ring, mergeGeometries, glow, pcb } from "./kit.js";
 
 const pcbGreen = "#1f5f3f";
 const copper = new THREE.MeshPhysicalMaterial({ color: "#c87533", metalness: 1, roughness: 0.3 });
@@ -27,7 +27,9 @@ function wallpaper() {
 export const LAPTOP_REAL = {
   "bottom-cover": () =>
     group(
-      mesh(rbox(32, 0.4, 22, 0.2), see(M.aluminum, 0.4)),
+      mesh(rbox(32, 0.4, 22, 0.2), M.aluminum),
+      // Side walls up to the top case, so the assembled base is one closed slab (scene: cover top y=0.4, top case bottom y=1.5).
+      mesh(mergeGeometries([[0, -10.85, 32, 0.3], [0, 10.85, 32, 0.3], [-15.85, 0, 0.3, 22], [15.85, 0, 0.3, 22]].map(([x, z, w, d]) => rbox(w, 1.3, d, 0.12).translate(x, 0.65, z))), M.aluminum),
       mesh(each(12, (i) => rbox(0.4, 0.42, 4, 0.15).translate(4 + i * 0.7, 0, -8)), M.soot), // air vents
       [-14, 14].flatMap((x) => [-9.5, 9.5].map((z) => mesh(cyl(0.6, 0.2, 24), M.rubber, [x, -0.25, z]))), // feet
     ),
@@ -72,7 +74,7 @@ export const LAPTOP_REAL = {
     ),
   "speaker-left": () => speaker(),
   "speaker-right": () => speaker(),
-  "top-case": () => mesh(rbox(32, 0.3, 22, 0.15), see(M.aluminum, 0.35)),
+  "top-case": () => mesh(rbox(32, 0.3, 22, 0.15), M.aluminum),
   keyboard: () =>
     group(
       mesh(rbox(28, 0.1, 10, 0.05), plastic("#111827", 0.7), [0, -0.08, 0]),
@@ -88,7 +90,7 @@ export const LAPTOP_REAL = {
     ),
   lid: () =>
     group(
-      mesh(rbox(32, 21.5, 0.3, 0.15), see(M.aluminum, 0.45)),
+      mesh(rbox(32, 21.5, 0.3, 0.15), M.aluminum),
       mesh(cyl(1.4, 0.04, 48), new THREE.MeshPhysicalMaterial({ color: "#f1f5f9", metalness: 1, roughness: 0.05 }), [0, 0.5, -0.17], [PI / 2, 0, 0]), // logo
       mesh(cyl(0.35, 30, 24), M.darkSteel, [0, -10.8, 0.1], [0, 0, PI / 2]), // hinge
     ),
