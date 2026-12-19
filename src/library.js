@@ -82,10 +82,9 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
   const glb = (await dl.json()).glb;
   if (!glb?.url) return null;
   const buf = await (await fetch(glb.url)).arrayBuffer();
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "");
 
   onStatus("Labeling the parts…");
-  const list = pieces(normalize(gltf.scene));
+  const list = await load(buf);
   const plan = await ask({
     system: LABEL_SYSTEM,
     content: [
@@ -94,7 +93,16 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
     ],
     schema: Plan,
   });
-  const { scene, builders } = assemble(list, plan);
   const credit = { name: pick.name, author: pick.user?.displayName || pick.user?.username, license: pick.license?.label, url: pick.viewerUrl };
-  return { scene: { ...scene, credit }, builders };
+  return { ...build(list, plan, credit), saved: { glb: buf, plan, credit } };
 }
+
+// Pieces come out in the same order every time for the same file, so a saved plan still matches them.
+const load = async (buf) => pieces(normalize((await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "")).scene));
+function build(list, plan, credit) {
+  const { scene, builders } = assemble(list, plan);
+  return { scene: { ...scene, credit }, builders, credit };
+}
+
+// Rebuild a saved library model ({ glb, plan, credit }) without asking Claude or Sketchfab again.
+export const savedScene = async ({ glb, plan, credit }) => build(await load(glb), plan, credit);

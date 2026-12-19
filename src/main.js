@@ -3,6 +3,7 @@ import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
+import { saveModel, getModel, deleteModel, listModels } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
@@ -220,17 +221,25 @@ $("gen").onsubmit = async (e) => {
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.";
+    const rec = { title: scene.title, data: scene, ...real?.saved };
     if (!real && mode === "realistic") {
       const n = shown;
       status("Adding realistic detail… about a minute more", "busy");
       try {
         const [{ generateDetail }, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
-        const detail = buildDetail(await generateDetail(scene, { apiKey, model }));
-        if (n === shown) (genBuilders = detail), reload();
+        rec.detail = await generateDetail(scene, { apiKey, model });
+        if (n === shown) (genBuilders = buildDetail(rec.detail)), reload();
       } catch (err) {
         console.error(err);
         note = `Couldn't add realistic detail (${err.message}), so these are simple shapes.`;
       }
+    }
+    try {
+      await saveModel(rec);
+      renderSaved();
+    } catch (err) {
+      console.error(err);
+      note ||= "Couldn't save this model in your browser (storage full or blocked).";
     }
     status(note, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
@@ -245,6 +254,46 @@ $("examples").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
   if (b && !busy) location.hash = b.dataset.scene;
 };
+
+// The user's saved models: a chip to reopen each one, × to delete it.
+async function renderSaved() {
+  const list = await listModels().catch(() => []); // private windows can block storage: just show nothing
+  $("saved").replaceChildren(
+    ...(list.length ? ["Saved:"] : []),
+    ...list.map(({ id, title }) => {
+      const open = el("button", title);
+      open.type = "button";
+      open.onclick = () => openSaved(id);
+      const del = el("button", "×", "del");
+      Object.assign(del, { type: "button", title: `Delete "${title}"` });
+      del.setAttribute("aria-label", `Delete saved model ${title}`);
+      del.onclick = async () => confirm(`Delete "${title}"?`) && (await deleteModel(id), renderSaved());
+      return el("span", "", "chip").appendChild(open).parentNode.appendChild(del).parentNode;
+    }),
+  );
+}
+
+async function openSaved(id) {
+  if (busy) return;
+  const n = ++shown; // claims the screen now, so an older pending load can't replace this one
+  try {
+    status("Opening your saved model…", "busy");
+    const rec = await getModel(id);
+    if (!rec) return status(""), renderSaved();
+    const real = rec.glb ? await (await import("./library.js")).savedScene(rec) : null;
+    const detail = rec.detail && (await import("./realistic/generated.js")).buildDetail(rec.detail);
+    if (n !== shown) return; // the user opened something else meanwhile
+    history.replaceState(null, "", location.pathname);
+    markChip(null);
+    show(real?.scene ?? rec.data, null, real);
+    if (detail) (genBuilders = detail), reload();
+    status("");
+  } catch (e) {
+    console.error(e);
+    if (n === shown) status("Couldn't open that saved model.", "err");
+  }
+}
+renderSaved();
 
 // Built-in scenes have shareable links: #engine, #heart, ...
 function fromHash() {

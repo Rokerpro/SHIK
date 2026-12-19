@@ -65,6 +65,7 @@
   h4 { margin:20px 0 6px; font-size:.75rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
   #parts { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px; }
   #parts button { padding:4px 10px; font-size:.85rem; background:transparent; }
+  #saved { display:contents; } .chip { display:inline-flex; } .chip button:first-child { border-radius:6px 0 0 6px; } .chip .del { border-left:0; border-radius:0 6px 6px 0; padding:2px 7px; }
   .examples button.on, #parts button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .hint { color:var(--muted); font-size:.8rem; margin-top:20px; }
   #nogl { position:absolute; inset:0; display:grid; place-items:center; padding:20px; text-align:center; color:var(--muted); }
@@ -84,6 +85,7 @@
   <div class="examples" id="examples">
     Try (free): <button type="button" data-scene="laptop">Laptop</button>
     <button type="button" data-scene="engine">Car engine</button><button type="button" data-scene="heart">Human heart</button><button type="button" data-scene="drone">Quadcopter drone</button><button type="button" data-scene="bicycle">Bicycle</button>
+    <span id="saved"></span>
     <span id="status" role="status"></span>
   </div>
 

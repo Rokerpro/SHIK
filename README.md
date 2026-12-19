@@ -22,6 +22,7 @@ npm test
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic built as a diagram gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
+- [x] **Saved models:** every model you build is saved in your browser (IndexedDB, nothing uploaded) and listed under the examples as a chip to reopen; × deletes it. Saved library models reopen without calling Claude or Sketchfab again.
 
 ## How it works
 
