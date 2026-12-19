@@ -483,7 +483,7 @@ $("gen").onsubmit = async (e) => {
     markChip(null);
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
-    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.";
+    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in API key settings to get real 3D models instead of diagrams.";
     const rec = { title: scene.title, data: scene, ...real?.saved };
     if (!real) (genRec = { rec }), ($("detail").hidden = false); // realistic detail is a second, paid step: only on request
     if (hasBackend && !(await signedIn())) note = "Sign in to save this model and get a share link.";

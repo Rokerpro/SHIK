@@ -35,6 +35,8 @@
   .gen input { flex:1; min-width:0; height:44px; padding:0 18px; border:1px solid var(--line); border-radius:12px; background:var(--field); }
   .gen input::placeholder { color:var(--muted); }
   .gen .primary { width:180px; }
+  .i { width:1.15em; height:1.15em; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; vertical-align:-.2em; margin-right:.45em; flex:none; }
+  .icon .i, .search .i, #reveal .i { margin:0; }
   .icon { width:44px; height:44px; padding:0; display:grid; place-items:center; font-size:18px; }
   .photo { border:1px solid var(--line); border-radius:12px; background:var(--field); cursor:pointer; }
   .photo.on { background:var(--accent); border-color:var(--accent); }
@@ -213,11 +215,11 @@
     <h1><a href="./" aria-label="SHIK home">SHIK<span></span></a></h1>
     <form id="gen" class="gen">
       <input id="topic" placeholder="What do you want to see inside?  e.g. a car engine" aria-label="Topic" maxlength="300">
-      <label id="photo-btn" class="photo icon" title="Build from a photo, e.g. a textbook diagram">📷<input id="photo" type="file" accept="image/*" aria-label="Photo of a diagram"></label>
+      <label id="photo-btn" class="photo icon" title="Build from a photo, e.g. a textbook diagram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input id="photo" type="file" accept="image/*" aria-label="Photo of a diagram"></label>
       <button id="go" class="primary">Build in 3D</button>
     </form>
     <button type="button" id="theme-btn" class="icon" aria-label="Switch dark or light theme (D)"></button>
-    <button type="button" id="settings-btn">⚙ API key</button>
+    <button type="button" id="settings-btn">API key</button>
     <a id="signin-btn" class="btnlink" href="#signin" hidden>Sign in</a>
     <button type="button" id="account-btn" aria-expanded="false" aria-controls="account-pop" hidden><img id="avatar" alt="" width="24" height="24" hidden><span id="account-name"></span></button>
     <div class="pop" id="account-pop" hidden>
@@ -251,7 +253,7 @@
         <li><b>Explore</b><span>Drag to rotate, slide to explode, click any part to learn.</span></li>
       </ol>
     </section>
-    <p class="privacy">🔒 Your API key stays in your browser. The built-in scenes need no key. · <a href="https://github.com/Rokerpro/SHIK" target="_blank" rel="noopener">SHIK on GitHub</a></p>
+    <p class="privacy">Your API key stays in your browser. The built-in scenes need no key. · <a href="https://github.com/Rokerpro/SHIK" target="_blank" rel="noopener">SHIK on GitHub</a></p>
   </main>
 
   <main id="auth" class="grid-bg" hidden>
@@ -264,7 +266,7 @@
         <button type="button" data-provider="github" hidden><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Continue with GitHub</span></button>
         <p class="hint" id="auth-none" hidden>Accounts aren't switched on for this site yet.</p>
       </div>
-      <p class="safe">🔒 No password to remember. We only receive your name and profile picture, and keep your models private until you share a link.</p>
+      <p class="safe">No password to remember. We only receive your name and profile picture, and keep your models private until you share a link.</p>
       <p class="switch" id="auth-switch"></p>
       <p class="hint"><a href="./">Continue without an account</a>: the five built-in scenes and building with your key work without one, but nothing is saved.</p>
     </section>
@@ -279,9 +281,9 @@
       <ol class="steps">
         <li><b>Get a key</b><span>Create one in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic Console</a> (API credits are billed separately from a Claude Pro/Max plan).</span></li>
         <li><b>Paste it below</b><span>It is encrypted and saved in this browser only.</span></li>
-        <li><b>Build anything</b><span>Type a topic or snap a diagram.</span></li>
+        <li><b>Build</b><span>Your scene appears with labelled parts and a guided tour.</span></li>
       </ol>
-      <label>API key <span class="keyfield"><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."><button type="button" id="reveal" aria-label="Show key" aria-pressed="false">👁</button></span></label>
+      <label>API key <span class="keyfield"><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..."><button type="button" id="reveal" aria-label="Show key" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
       <label>Model
         <select id="model">
           <option value="claude-opus-5-5">Claude Opus 5.5 (best)</option>
@@ -295,7 +297,7 @@
         <p class="hint">With a Sketchfab token, typed topics use real artist-made 3D models instead of simple diagrams. Make a free account, then copy the token from <a href="https://sketchfab.com/settings/password" target="_blank" rel="noopener">Settings → Password &amp; API</a>.</p>
         <p class="hint"><button type="button" id="forget">Forget my keys on this browser</button></p>
       </details>
-      <p class="safe">🔒 Encrypted in your browser (AES-256, with a device key that can't be copied out). Only sent to Anthropic, and Sketchfab if you add a token. Don't use it on a shared computer.</p>
+      <p class="safe">Encrypted in your browser (AES-256, with a device key that can't be copied out). Only sent to Anthropic, and Sketchfab if you add a token. Don't use it on a shared computer.</p>
       <div class="actions"><button type="button" id="free">Use free scenes</button><button id="save" class="primary">Save &amp; build</button></div>
     </form>
   </dialog>
@@ -333,8 +335,8 @@
       <div id="labels" aria-hidden="true"></div>
       <div id="tip" hidden></div>
       <div class="tools">
-        <div class="pill"><button type="button" id="share-btn" aria-expanded="false" aria-controls="share-pop">🔗 Share</button><button type="button" id="image-btn">🖼 Image</button></div>
-        <button type="button" id="quiz-btn" class="primary">🎯 Quiz mode</button>
+        <div class="pill"><button type="button" id="share-btn" aria-expanded="false" aria-controls="share-pop"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3A4 4 0 0011 18.7l1-1"/></svg>Share</button><button type="button" id="image-btn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 16l5-5 4 4 2-2 5 5"/></svg>Image</button></div>
+        <button type="button" id="quiz-btn" class="primary"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg>Quiz mode</button>
       </div>
       <div class="pop" id="share-pop" hidden>
         <h3>Share this scene</h3>
@@ -353,11 +355,11 @@
         <h2 id="title"></h2>
         <p class="summary" id="summary"></p>
         <button id="tour-start" class="primary">▶&nbsp; Take the guided tour</button>
-        <button id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes about a minute and costs a few cents on your key.">✨ Add realistic detail</button>
+        <button id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes about a minute and costs a few cents on your key."><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Add realistic detail</button>
         <div class="box" id="tour-step" aria-live="polite"></div>
         <div id="tour-nav" hidden><button id="prev">Back</button><button id="exit">Exit</button><button id="next" class="primary">Next</button></div>
         <div class="box" id="info" aria-live="polite"></div>
-        <div class="search"><span aria-hidden="true">🔍</span><input id="psearch" type="search" placeholder="Search parts" aria-label="Search parts"><kbd>/</kbd></div>
+        <div class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg><input id="psearch" type="search" placeholder="Search parts" aria-label="Search parts"><kbd>/</kbd></div>
         <p class="label">Parts</p>
         <ul id="parts"></ul>
         <p class="hint" id="pcount" aria-live="polite"></p>
@@ -368,7 +370,7 @@
         <p id="q-text"></p>
         <ul id="q-opts"></ul>
         <p id="q-feedback" aria-live="polite" hidden></p>
-        <div class="qnav"><button type="button" id="q-hint">💡 Hint</button><button type="button" id="q-next" class="primary">Next →</button></div>
+        <div class="qnav"><button type="button" id="q-hint"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Hint</button><button type="button" id="q-next" class="primary">Next →</button></div>
         <div class="qfoot"><span id="q-score"></span><button type="button" id="q-exit">Exit quiz</button></div>
       </div>
       <div class="foot">
