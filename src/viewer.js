@@ -8,7 +8,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const DEG = Math.PI / 180;
-const HIGHLIGHT = new THREE.Color("#c2410c");
+const HIGHLIGHT = new THREE.Color("#ff7a1a");
 
 function geometry({ shape, size: { x, y, z } }) {
   switch (shape) {
@@ -28,7 +28,7 @@ function simpleMesh(p, realistic) {
   return m;
 }
 
-export function createViewer(canvas, { onHover, onPick }) {
+export function createViewer(canvas, { onHover, onPick, onFrame }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); // transparent: the page color shows through, untouched by tone mapping
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -204,16 +204,32 @@ export function createViewer(canvas, { onHover, onPick }) {
     composer.setSize(w, h);
   }).observe(canvas.parentElement);
 
+  let still = false; // reduced motion: camera moves jump instead of gliding
+  const draw = () => (useComposer ? composer.render() : renderer.render(scene, camera));
   renderer.setAnimationLoop(() => {
     if (fly) {
-      camera.position.lerp(fly.pos, 0.08);
-      controls.target.lerp(fly.look, 0.08);
+      camera.position.lerp(fly.pos, still ? 1 : 0.08);
+      controls.target.lerp(fly.look, still ? 1 : 0.08);
       if (camera.position.distanceTo(fly.pos) < 0.01) fly = null;
     }
     controls.update();
-    if (useComposer) composer.render();
-    else renderer.render(scene, camera);
+    draw();
+    onFrame?.();
   });
 
-  return { load, setExplode, focus };
+  // Where a part's center is on screen, in canvas pixels (null when behind the camera), for HTML labels.
+  function anchor(id) {
+    const n = nodes.find((n) => n.userData.part.id === id);
+    if (!n) return null;
+    const p = boxOf([n]).getCenter(new THREE.Vector3()).project(camera);
+    return p.z > 1 ? null : { x: ((p.x + 1) / 2) * canvas.clientWidth, y: ((1 - p.y) / 2) * canvas.clientHeight };
+  }
+
+  // The current view as an image; draws first because the canvas buffer is cleared after each frame.
+  function snapshot(type = "image/png") {
+    draw();
+    return canvas.toDataURL(type);
+  }
+
+  return { load, setExplode, focus, anchor, snapshot, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
 }

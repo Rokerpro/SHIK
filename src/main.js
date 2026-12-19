@@ -1,4 +1,7 @@
+import "@fontsource-variable/space-grotesk";
 import { createViewer } from "./viewer.js";
+import { makeQuiz, hintOut } from "./quiz.js";
+import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
@@ -16,6 +19,7 @@ let mode = localStorage.getItem("shik.mode") ?? "realistic";
 
 const hooks = {
   onHover(part, e) {
+    if (quiz) part = null; // the tooltip would give the answer away
     const tip = $("tip");
     tip.hidden = !part;
     if (part) {
@@ -24,7 +28,8 @@ const hooks = {
     }
     $("canvas").style.cursor = part ? "pointer" : "grab";
   },
-  onPick: (part) => select(part),
+  onPick: (part) => quiz || select(part),
+  onFrame: () => placeCallouts(),
 };
 let viewer;
 try {
@@ -48,6 +53,7 @@ function select(part) {
 }
 
 function goStep(i) {
+  if (quiz) endQuiz();
   step = i;
   renderTour();
   $("info").replaceChildren();
@@ -110,16 +116,26 @@ function show(data, key = null, real = null) {
     $("credit").replaceChildren("3D model: ", a, ` by ${c.author} on ${c.site ?? "Sketchfab"} (${c.license})`);
   }
   scene = sanitizeScene(data);
+  if (quiz) endQuiz();
+  $("landing").hidden = true;
+  $("app").hidden = false;
+  $("share-pop").hidden = true;
+  $("share-btn").ariaExpanded = "false";
+  $("eyebrow").textContent = key ? document.querySelector(`#examples [data-scene="${key}"]`).textContent : real ? "Real 3D model" : "Generated";
   $("title").textContent = scene.title;
   $("summary").textContent = scene.summary;
+  $("canvas").ariaLabel = `3D model of ${scene.title}: ${scene.summary} Parts: ${scene.parts.map((p) => p.name).join(", ")}. Drag to rotate, scroll to zoom, click a part to learn about it.`;
   $("parts").replaceChildren(
     ...scene.parts.map((p) => {
       const b = el("button", p.name);
+      b.append(el("small", p.description.split(/(?<=\.)\s/)[0]));
       b.dataset.id = p.id;
       b.onclick = () => select(p);
       return el("li").appendChild(b).parentNode;
     }),
   );
+  $("psearch").value = "";
+  filterParts();
   viewer.load(scene, builders());
   viewer.setExplode(+$("explode").value); // browsers restore the slider on reload
   goStep(-1);
@@ -130,11 +146,240 @@ $("tour-start").onclick = () => goStep(0);
 $("prev").onclick = () => goStep(step - 1);
 $("next").onclick = () => goStep(step + 1 < scene.tour.length ? step + 1 : -1);
 $("exit").onclick = () => goStep(-1);
+
+// --- Labels on the 3D view: a callout for each focused part ("?" in the quiz) ---
+function placeCallouts() {
+  const ids = $("app").hidden ? [] : lastFocus.slice(0, 4);
+  const box = $("labels");
+  while (box.children.length < ids.length) box.append(Object.assign(el("div", "", "callout"), { innerHTML: "<i></i><b></b><span></span>" }));
+  [...box.children].forEach((c, i) => {
+    const at = i < ids.length && viewer.anchor(ids[i]);
+    c.hidden = !at;
+    if (!at) return;
+    c.style.left = `${at.x}px`;
+    c.style.top = `${at.y}px`;
+    c.lastChild.textContent = quiz ? "?" : (scene.parts.find((p) => p.id === ids[i])?.name ?? "");
+  });
+}
+
+// --- Part search ---
+function filterParts() {
+  const q = $("psearch").value.trim().toLowerCase();
+  const buttons = [...document.querySelectorAll("#parts button")];
+  let n = 0;
+  for (const b of buttons) {
+    const hit = !q || b.textContent.toLowerCase().includes(q);
+    b.parentNode.hidden = !hit;
+    n += hit;
+  }
+  $("parts").classList.toggle("rows", !!q);
+  $("pcount").textContent = q ? (n ? `Showing ${n} of ${buttons.length} parts matching "${q}"` : `No parts match "${q}"`) : "";
+}
+$("psearch").oninput = filterParts;
+
+// --- Explode: slider, E to toggle, Space / ▶ to play back and forth ---
+let reduce = false;
+let anim = null; // requestAnimationFrame id
+function setExplode(t) {
+  $("explode").value = t;
+  viewer.setExplode(t);
+}
+function stopAnim() {
+  cancelAnimationFrame(anim);
+  anim = null;
+  $("play").textContent = "▶";
+  $("play").ariaPressed = "false";
+}
+// Move the slider to `to` over ~0.8 s, or forever back and forth when `to` is null.
+function animate(to) {
+  stopAnim();
+  if (reduce) return to == null || setExplode(to); // no motion: jump, and no looping playback
+  let t = +$("explode").value;
+  let dir = to == null ? (t >= 1 ? -1 : 1) : Math.sign(to - t);
+  let last = performance.now();
+  if (to == null) ($("play").textContent = "❚❚"), ($("play").ariaPressed = "true");
+  const tick = (now) => {
+    t += (dir * (now - last)) / (to == null ? 2000 : 800);
+    last = now;
+    if (to != null && (t - to) * dir >= 0) return setExplode(to), stopAnim();
+    if (t >= 1 || t <= 0) (t = Math.min(1, Math.max(0, t))), (dir = -dir);
+    setExplode(t);
+    anim = requestAnimationFrame(tick);
+  };
+  anim = requestAnimationFrame(tick);
+}
+$("explode").addEventListener("input", stopAnim);
+$("play").onclick = () => (anim && $("play").ariaPressed === "true" ? stopAnim() : animate(null));
+
+// --- Share: link and image ---
+$("share-btn").onclick = () => {
+  const open = $("share-pop").hidden;
+  $("share-pop").hidden = !open;
+  $("share-btn").ariaExpanded = String(open);
+  if (!open) return;
+  const linkable = !!location.hash; // built-in scenes (#engine) and saved models (#m/<id>)
+  $("share-link").value = linkable ? location.href : "";
+  $("copy").disabled = !linkable;
+  $("share-note").textContent = linkable
+    ? sceneKey ? "A built-in scene: anyone can open it, no key needed." : "Includes generated scenes, so anyone can open it without a key."
+    : "This scene has no link: it wasn't saved. Use Image to share a picture instead.";
+  if (linkable) $("share-link").select();
+};
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText($("share-link").value).then(
+    () => ($("copy").textContent = "Copied"),
+    () => $("share-link").select(), // clipboard blocked: leave it selected for Ctrl+C
+  );
+  setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+};
+$("image-btn").onclick = () => {
+  // The 3D canvas is transparent (the page shows through), so paint the page color behind it.
+  const shot = new Image();
+  shot.onload = () => {
+    const c = Object.assign(document.createElement("canvas"), { width: shot.width, height: shot.height });
+    const g = c.getContext("2d");
+    g.fillStyle = getComputedStyle(document.body).getPropertyValue("--bg");
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(shot, 0, 0);
+    Object.assign(document.createElement("a"), { href: c.toDataURL("image/png"), download: `${scene.title.replace(/[^\w -]+/g, "").trim() || "shik"}.png` }).click();
+  };
+  shot.src = viewer.snapshot();
+};
+
+// --- Quiz mode: built from the scene's parts, no API call ---
+let quiz = null; // { qs, i, score, answered }
+function startQuiz() {
+  const qs = makeQuiz(scene.parts);
+  if (!qs.length) return status("This model has too few described parts for a quiz.", "err");
+  step = -1;
+  renderTour();
+  quiz = { qs, i: 0, score: 0, answered: 0 };
+  $("explore").hidden = true;
+  $("quiz").hidden = false;
+  $("quiz-btn").ariaPressed = "true";
+  renderQuestion();
+}
+function endQuiz() {
+  quiz = null;
+  $("explore").hidden = false;
+  $("quiz").hidden = true;
+  $("quiz-btn").ariaPressed = "false";
+  viewer.focus((lastFocus = []));
+}
+function renderQuestion() {
+  const { qs, i } = quiz;
+  const q = qs[i];
+  const what = q.part.description.split(/(?<=\.)\s/)[0].replace(/\.$/, "");
+  $("q-count").textContent = `${i + 1} of ${qs.length}`;
+  $("q-bar").style.width = `${((i + 1) / qs.length) * 100}%`;
+  $("q-text").textContent = `Which part is this? It ${what[0].toLowerCase()}${what.slice(1)}.`;
+  $("q-opts").replaceChildren(
+    ...q.options.map((p, k) => {
+      const b = el("button");
+      b.type = "button";
+      b.append(el("kbd", "ABCD"[k]), p.name);
+      b.onclick = () => answer(p);
+      return el("li").appendChild(b).parentNode;
+    }),
+  );
+  $("q-feedback").hidden = true;
+  $("q-hint").disabled = false;
+  $("q-next").textContent = i + 1 < qs.length ? "Next →" : "Finish";
+  $("q-next").disabled = true;
+  $("q-score").textContent = `Score ${quiz.score} / ${quiz.answered}`;
+  viewer.focus((lastFocus = [q.part.id]));
+}
+function answer(p) {
+  const q = quiz.qs[quiz.i];
+  if (!$("q-next").disabled) return; // already answered
+  const right = p === q.part;
+  quiz.answered++;
+  quiz.score += right;
+  [...$("q-opts").querySelectorAll("button")].forEach((b, k) => {
+    b.classList.toggle("pick", q.options[k] === p && !right);
+    b.classList.toggle("right", q.options[k] === q.part);
+  });
+  $("q-feedback").className = right ? "" : "wrong";
+  $("q-feedback").textContent = right ? `Correct! ${q.part.description}` : `Not quite: it's the ${q.part.name}. ${q.part.description}`;
+  $("q-feedback").hidden = false;
+  $("q-hint").disabled = true;
+  $("q-next").disabled = false;
+  $("q-score").textContent = `Score ${quiz.score} / ${quiz.answered}`;
+  $("q-next").focus();
+}
+$("q-hint").onclick = () => {
+  const out = hintOut(quiz.qs[quiz.i]);
+  [...$("q-opts").querySelectorAll("button")].forEach((b, k) => out.includes(quiz.qs[quiz.i].options[k]) && (b.disabled = true));
+  $("q-hint").disabled = true;
+};
+$("q-next").onclick = () => {
+  if (++quiz.i < quiz.qs.length) return renderQuestion();
+  status(`Quiz done: ${quiz.score} of ${quiz.qs.length} right.`);
+  endQuiz();
+};
+$("q-exit").onclick = endQuiz;
+$("quiz-btn").onclick = () => (quiz ? endQuiz() : startQuiz());
+
+// --- Theme and reduced motion (saved in this browser; "auto" follows the device) ---
+const darkQuery = matchMedia("(prefers-color-scheme: light)");
+function applyTheme(t = localStorage.getItem("shik.theme") ?? "auto") {
+  const light = t === "auto" ? darkQuery.matches : t === "light";
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  $("theme-btn").textContent = light ? "☀" : "☾";
+  document.querySelector(`#theme-seg input[value="${t}"]`).checked = true;
+}
+const setTheme = (t) => (localStorage.setItem("shik.theme", t), applyTheme(t));
+darkQuery.onchange = () => applyTheme();
+$("theme-btn").onclick = () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+$("theme-seg").onchange = (e) => setTheme(e.target.value);
+applyTheme();
+
+const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+function applyMotion() {
+  const saved = localStorage.getItem("shik.reduce");
+  reduce = saved == null ? motionQuery.matches : saved === "1";
+  $("reduce").checked = reduce;
+  viewer.setReducedMotion(reduce);
+  document.body.classList.toggle("reduce", reduce);
+  if (reduce && anim) stopAnim();
+}
+motionQuery.onchange = applyMotion;
+$("reduce").onchange = (e) => (localStorage.setItem("shik.reduce", e.target.checked ? "1" : "0"), applyMotion());
+applyMotion();
+
+$("help-link").onclick = (e) => (e.preventDefault(), $("help").showModal());
+
+// --- Keyboard shortcuts (press ? for the list) ---
 addEventListener("keydown", (e) => {
-  if (step < 0 || e.target.matches?.("input, textarea")) return;
-  if (e.key === "ArrowRight") $("next").click();
-  if (e.key === "ArrowLeft" && step > 0) $("prev").click();
-  if (e.key === "Escape") goStep(-1);
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (e.target.matches?.("input:not([type=range]), textarea, select")) {
+    if (e.key === "Escape") e.target.blur();
+    return;
+  }
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === "?") return $("help").showModal();
+  if (k === "d") return $("theme-btn").click();
+  if (!scene || $("app").hidden) return;
+  if (quiz) {
+    const n = "abcd1234".indexOf(k) % 4;
+    if (k.length === 1 && n >= 0 && !e.repeat) return $("q-opts").querySelectorAll("button")[n]?.click();
+    if (k === "Enter" && !$("q-next").disabled && e.target === document.body) return $("q-next").click();
+    if (k === "Escape") return endQuiz();
+  }
+  const act = {
+    ArrowRight: () => step >= 0 && $("next").click(),
+    ArrowLeft: () => step > 0 && $("prev").click(),
+    Escape: () => (step >= 0 ? goStep(-1) : ($("share-pop").hidden = true)),
+    " ": () => $("play").click(),
+    e: () => animate(+$("explode").value > 0.5 ? 0 : 1),
+    t: () => scene.tour.length && goStep(0),
+    q: () => quiz || startQuiz(),
+    "/": () => (quiz || $("psearch").focus()),
+    m: () => !$("mode").hidden && document.querySelector(`#mode [data-mode="${mode === "simple" ? "realistic" : "simple"}"]`).click(),
+  }[k];
+  if (!act || (k === " " && e.target.matches("button, a"))) return; // Space on a focused button presses it
+  e.preventDefault();
+  act();
 });
 
 // --- Bring your own key + generate (phase 2) ---
@@ -147,21 +392,37 @@ function status(msg, kind = "") {
   $("status").className = kind;
 }
 
-function openSettings() {
-  $("sftoken").value = localStorage.getItem(SKETCHFAB) ?? "";
-  $("key").value = localStorage.getItem(KEY) ?? "";
+async function openSettings() {
+  [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
   $("sync-box").hidden = !hasBackend;
   if (hasBackend) $("sync").value = syncCode();
+  $("save").textContent = $("topic").value.trim() || photo ? "Save & build" : "Save";
   $("settings").showModal();
 }
 $("settings-btn").onclick = openSettings;
 $("cancel").onclick = () => $("settings").close();
-$("save").onclick = () => {
-  localStorage.setItem(SKETCHFAB, $("sftoken").value.trim());
-  localStorage.setItem(KEY, $("key").value.trim());
+$("free").onclick = () => {
+  $("settings").close();
+  if (!scene) location.hash = "laptop";
+};
+$("reveal").onclick = () => {
+  const show = $("key").type === "password";
+  $("key").type = show ? "text" : "password";
+  $("reveal").ariaPressed = String(show);
+};
+$("settings").onclose = () => ($("key").type = "password");
+$("save").onclick = async () => {
+  const build = $("key").value.trim() && $("save").textContent !== "Save";
   localStorage.setItem(MODEL, $("model").value);
-  status("Key saved.");
+  try {
+    await Promise.all([setSecret(SKETCHFAB, $("sftoken").value.trim()), setSecret(KEY, $("key").value.trim())]);
+  } catch (e) {
+    console.error(e);
+    return status("Couldn't store the key securely in this browser (private window or storage blocked?).", "err");
+  }
+  status("Key saved, encrypted in this browser.");
+  if (build) $("gen").requestSubmit();
   const code = $("sync").value.trim();
   if (!hasBackend || code === syncCode()) return;
   if (!setSyncCode(code)) return status("That sync code isn't valid: copy the whole code from your other device.", "err");
@@ -169,9 +430,9 @@ $("save").onclick = () => {
   renderSaved();
 };
 $("forget").onclick = () => {
-  localStorage.removeItem(SKETCHFAB);
+  setSecret(SKETCHFAB, "");
   $("sftoken").value = "";
-  localStorage.removeItem(KEY);
+  setSecret(KEY, "");
   $("key").value = "";
   status("Key removed from this browser.");
 };
@@ -202,7 +463,7 @@ $("gen").onsubmit = async (e) => {
   e.preventDefault();
   let topic = $("topic").value.trim();
   if ((!topic && !photo) || busy) return;
-  const apiKey = localStorage.getItem(KEY);
+  const apiKey = await getSecret(KEY).catch(() => null);
   if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
   busy = $("go").disabled = true;
   status(photo ? "Reading your photo…" : `Building "${topic}"… this takes 30–90 seconds`, "busy");
@@ -217,7 +478,7 @@ $("gen").onsubmit = async (e) => {
       topic = seen;
       status(`Building "${topic}" from your photo… this takes 30–90 seconds`, "busy");
     }
-    const sketchfabToken = localStorage.getItem(SKETCHFAB);
+    const sketchfabToken = await getSecret(SKETCHFAB).catch(() => null);
     let real = null;
     if (sketchfabToken) {
       const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
@@ -255,8 +516,8 @@ const costNote = (usd) => `Cost about ${usd < 0.01 ? "under $0.01" : `$${usd.toF
 
 // Phase 6 on request: Claude swaps each simple shape of the diagram on screen for realistic detail.
 $("detail").onclick = async () => {
-  const apiKey = localStorage.getItem(KEY);
   if (busy || !genRec) return;
+  const apiKey = await getSecret(KEY).catch(() => null);
   if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
   const g = genRec;
   const n = shown;
@@ -348,9 +609,19 @@ renderSaved();
 function fromHash() {
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
-  if (s || !scene) status(""), markChip(s ? key : "laptop"), openBuiltin(s ? key : "laptop");
-  if (key.startsWith("m/") && hasBackend) openSaved(key.slice(2));
+  if (s) return status(""), markChip(key), openBuiltin(key);
+  if (key.startsWith("m/") && hasBackend) return openSaved(key.slice(2));
+  // No scene in the link: the landing page.
+  if (quiz) endQuiz();
+  stopAnim();
+  markChip(null);
+  $("app").hidden = true;
+  $("landing").hidden = false;
 }
+$("cards").onclick = (e) => {
+  const b = e.target.closest("button[data-scene]");
+  if (b && !busy) location.hash = b.dataset.scene;
+};
 
 // Built-in scene: the hand-built version right away, then the real model in Realistic mode once it has loaded.
 async function openBuiltin(key) {
