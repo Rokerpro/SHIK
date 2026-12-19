@@ -1,0 +1,127 @@
+// Accounts: sign in with Google or GitHub (OAuth 2.0 authorization code flow). We never see a password.
+//   GET  /auth/providers               -> ["google", "github"] (the ones configured with secrets)
+//   GET  /auth/:provider?return=<url>  -> redirect to the provider (return must be an allowed site origin)
+//   GET  /auth/:provider/callback      -> redirect back to the site with #login=<session token>
+//   GET  /auth/me      (session)       -> { name, avatar, provider }
+//   POST /auth/logout  (session)       -> ends the session
+//   POST /auth/claim   (session, X-Sync-Code) -> moves models saved under an old sync code into the account
+// KV: st/<state> (10 min), s/<sha256(token)> (session, 30 days), a/<old owner> = account owner (claimed sync code).
+// The session token goes back in the URL fragment: browsers never send fragments to servers or in Referer,
+// and the page removes it from the address bar at once.
+
+const SESSION_TTL = 30 * 24 * 3600;
+const STATE = /^[A-Za-z0-9_-]{43}$/;
+const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
+
+export const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const random = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_" })[c] ?? "");
+const json = (body, status = 200) => Response.json(body, { status });
+const fail = (status, error) => json({ error }, status);
+const redirect = (url) => new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store" } });
+
+const PROVIDERS = {
+  google: {
+    authorize: "https://accounts.google.com/o/oauth2/v2/auth",
+    scope: "openid profile",
+    extra: { prompt: "select_account" },
+    token: "https://oauth2.googleapis.com/token",
+    user: "https://openidconnect.googleapis.com/v1/userinfo",
+    profile: (u) => ({ id: u.sub, name: u.name || "Google user", avatar: u.picture }),
+  },
+  github: {
+    authorize: "https://github.com/login/oauth/authorize",
+    scope: "", // public profile only: id, login, name, avatar
+    extra: { allow_signup: "true" },
+    token: "https://github.com/login/oauth/access_token",
+    user: "https://api.github.com/user",
+    profile: (u) => ({ id: u.id, name: u.name || u.login, avatar: u.avatar_url }),
+  },
+};
+const creds = (env, p) => ({ id: env[`${p.toUpperCase()}_CLIENT_ID`], secret: env[`${p.toUpperCase()}_CLIENT_SECRET`] });
+const enabled = (env) => Object.keys(PROVIDERS).filter((p) => creds(env, p).id && creds(env, p).secret);
+
+// Who is calling: the account owner id for a valid session token, else null.
+export async function sessionOf(req, env) {
+  const token = req.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
+  if (!TOKEN.test(token)) return null;
+  return env.KV.get(`s/${await sha256(token)}`, "json");
+}
+
+// Only ever send people back to our own site, never to a URL an attacker put in the link.
+function safeReturn(url, env) {
+  const u = URL.parse(url ?? "");
+  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim());
+  return u && allowed.includes(u.origin) ? u.origin + u.pathname : null;
+}
+
+async function start(req, env, provider) {
+  const p = PROVIDERS[provider];
+  const { id } = creds(env, provider);
+  const back = safeReturn(new URL(req.url).searchParams.get("return"), env);
+  if (!back) return fail(400, "Bad return address.");
+  if (!id) return fail(503, `${provider} sign-in isn't set up on this server.`);
+  // Each click writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
+  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${req.headers.get("CF-Connecting-IP") ?? "?"}` })).success) return fail(429, "Too many sign-in attempts, try again in a minute.");
+  const state = random();
+  await env.KV.put(`st/${state}`, JSON.stringify({ provider, back }), { expirationTtl: 600 });
+  const q = new URLSearchParams({ client_id: id, redirect_uri: `${new URL(req.url).origin}/auth/${provider}/callback`, response_type: "code", state, ...p.extra });
+  if (p.scope) q.set("scope", p.scope);
+  return redirect(`${p.authorize}?${q}`);
+}
+
+async function callback(req, env, provider) {
+  const url = new URL(req.url);
+  const state = url.searchParams.get("state") ?? "";
+  const saved = STATE.test(state) ? await env.KV.get(`st/${state}`, "json") : null;
+  if (!saved || saved.provider !== provider) return fail(400, "This sign-in link expired. Go back to SHIK and try again.");
+  await env.KV.delete(`st/${state}`); // one use only
+  const back = (msg) => redirect(`${saved.back}#${msg}`);
+  const code = url.searchParams.get("code");
+  if (!code) return back("login-error=cancelled");
+
+  const p = PROVIDERS[provider];
+  const { id, secret } = creds(env, provider);
+  const tok = await fetch(p.token, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: id, client_secret: secret, code, grant_type: "authorization_code", redirect_uri: `${url.origin}/auth/${provider}/callback` }),
+  }).then((r) => r.json());
+  if (!tok?.access_token) return back("login-error=failed");
+  const user = await fetch(p.user, { headers: { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json", "User-Agent": "shik-api" } }).then((r) => (r.ok ? r.json() : null));
+  const prof = user && p.profile(user);
+  if (!prof?.id) return back("login-error=failed");
+
+  const token = random();
+  const session = { owner: await sha256(`${provider}:${prof.id}`), provider, name: String(prof.name).slice(0, 80), avatar: /^https:\/\//.test(prof.avatar ?? "") ? prof.avatar : null };
+  await env.KV.put(`s/${await sha256(token)}`, JSON.stringify(session), { expirationTtl: SESSION_TTL });
+  return back(`login=${token}`);
+}
+
+// Fold the models of an old sync code (the pre-account way to save) into the signed-in account.
+async function claim(req, env, session, listOf) {
+  const code = req.headers.get("X-Sync-Code") ?? "";
+  if (!TOKEN.test(code)) return fail(400, "Bad sync code.");
+  const old = await sha256(code);
+  const models = await listOf(env, old);
+  if (!models.length) return json({ moved: 0 });
+  const mine = await listOf(env, session.owner);
+  const ids = new Set(mine.map((m) => m.id));
+  await env.KV.put(`u/${session.owner}`, JSON.stringify([...mine, ...models.filter((m) => !ids.has(m.id))]));
+  await env.KV.put(`a/${old}`, session.owner); // models keep their old owner field; deletes check this alias
+  await env.KV.delete(`u/${old}`);
+  return json({ moved: models.length });
+}
+
+export async function authRoute(req, env, [provider, sub], listOf) {
+  if (req.method === "GET" && provider === "providers") return json(enabled(env));
+  if (PROVIDERS[provider] && req.method === "GET") return sub === "callback" ? callback(req, env, provider) : sub ? fail(404, "Not found.") : start(req, env, provider);
+  const session = await sessionOf(req, env);
+  if (!session) return fail(401, "Please sign in again.");
+  if (req.method === "GET" && provider === "me") return json({ name: session.name, avatar: session.avatar, provider: session.provider });
+  if (req.method === "POST" && provider === "logout") {
+    await env.KV.delete(`s/${await sha256(req.headers.get("Authorization").slice(7))}`);
+    return new Response(null, { status: 204 });
+  }
+  if (req.method === "POST" && provider === "claim") return claim(req, env, session, listOf);
+  return fail(404, "Not found.");
+}

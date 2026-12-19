@@ -1,26 +1,21 @@
 // SHIK backend: stores users' generated models in Workers KV so they sync across devices and can be shared by link.
-// No accounts: the browser makes a random sync code; we only ever store its SHA-256 (the owner id).
-//   POST   /models          (sync code) form: meta = JSON { title, data, detail?, plan?, credit? }, glb = file?  -> { id }
-//   GET    /models          (sync code) -> [{ id, title }] oldest first
+// Accounts: sign in with Google or GitHub (auth.js); a session token identifies the owner.
+//   POST   /models          (session) form: meta = JSON { title, data, detail?, plan?, credit? }, glb = file?  -> { id }
+//   GET    /models          (session) -> [{ id, title }] oldest first
 //   GET    /models/:id      public: anyone with the id (the share link) can view -> meta JSON
 //   GET    /models/:id/glb  public -> the downloaded 3D file
-//   DELETE /models/:id      (sync code) owner only
+//   DELETE /models/:id      (session) owner only
+//   /auth/...               sign in, sign out, claim old sync-code models: see auth.js
 // KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
+import { authRoute, sessionOf } from "./auth.js";
+
 export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100 }; // KV values max out at 25 MiB
-const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 const ID = /^[0-9a-f-]{36}$/;
 
 const json = (body, status = 200) => Response.json(body, { status });
 const fail = (status, error) => json({ error }, status);
-
-async function ownerOf(req) {
-  const token = req.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
-  if (!TOKEN.test(token)) return null;
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 // shortcut: read-modify-write, so two saves from one sync code in the same second can drop one from the list
 // (the model itself is still stored); fine for one person's clicks, move to D1 if that ever matters.
@@ -64,7 +59,8 @@ async function create(req, env, owner) {
 async function remove(env, owner, id) {
   const meta = await env.KV.get(`m/${id}.json`, "json");
   if (!meta) return fail(404, "Not found.");
-  if (meta.owner !== owner) return fail(403, "Not your model.");
+  // Models saved before accounts keep their sync-code owner; claiming that code points it at the account.
+  if (meta.owner !== owner && (await env.KV.get(`a/${meta.owner}`)) !== owner) return fail(403, "Not your model.");
   await env.KV.put(`u/${owner}`, JSON.stringify((await listOf(env, owner)).filter((m) => m.id !== id)));
   await env.KV.delete(`m/${id}.json`);
   if (meta.glb) await env.KV.delete(`m/${id}.glb`);
@@ -73,6 +69,7 @@ async function remove(env, owner, id) {
 
 async function route(req, env) {
   const [, root, id, sub] = new URL(req.url).pathname.split("/");
+  if (root === "auth") return authRoute(req, env, [id, sub], listOf);
   if (root !== "models" || (id && !ID.test(id)) || (sub && sub !== "glb")) return fail(404, "Not found.");
 
   if (req.method === "GET" && id) {
@@ -86,8 +83,8 @@ async function route(req, env) {
     return json({ id, ...rest });
   }
 
-  const owner = await ownerOf(req);
-  if (!owner) return fail(401, "Missing or bad sync code.");
+  const owner = (await sessionOf(req, env))?.owner;
+  if (!owner) return fail(401, "Please sign in to save models.");
   if (req.method === "GET" && !id) return json(await listOf(env, owner));
   if (req.method === "POST" && !id) return create(req, env, owner);
   if (req.method === "DELETE" && id && !sub) return remove(env, owner, id);
@@ -99,7 +96,7 @@ export default {
     const origin = req.headers.get("Origin");
     const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim());
     const cors = allowed.includes(origin)
-      ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, DELETE", "Access-Control-Allow-Headers": "Authorization", "Access-Control-Max-Age": "86400", Vary: "Origin" }
+      ? { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST, DELETE", "Access-Control-Allow-Headers": "Authorization, X-Sync-Code", "Access-Control-Max-Age": "86400", Vary: "Origin" }
       : {};
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     let res;

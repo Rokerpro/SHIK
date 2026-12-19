@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./index.js";
+import { sha256 } from "./auth.js";
 
 // Just enough of the KV API for the worker.
 function kv() {
   const m = new Map();
   return {
     m,
-    async put(key, v) {
+    async put(key, v, opts) {
+      this.ttl = opts?.expirationTtl;
       m.set(key, typeof v === "string" ? v : new Uint8Array(v).slice().buffer);
     },
     async get(key, type) {
@@ -20,11 +22,13 @@ function kv() {
   };
 }
 
+// A and B are signed-in session tokens.
 const A = "a".repeat(43);
 const B = "b".repeat(43);
-const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test" };
-const call = (method, path, { token, body, origin } = {}) =>
-  worker.fetch(new Request(`https://api.test${path}`, { method, body, headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }) } }), env);
+const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret" };
+for (const [t, owner] of [[A, "ownerA"], [B, "ownerB"]]) await env.KV.put(`s/${await sha256(t)}`, JSON.stringify({ owner, name: t[0], provider: "github" }));
+const call = (method, path, { token, body, origin, headers } = {}) =>
+  worker.fetch(new Request(`https://api.test${path}`, { method, body, redirect: "manual", headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }), ...headers } }), env);
 const form = (meta, glb) => {
   const f = new FormData();
   f.set("meta", JSON.stringify(meta));
@@ -66,4 +70,53 @@ test("bad input and CORS", async () => {
   assert.equal((await call("GET", "/models/../x")).status, 404);
   assert.equal((await call("GET", "/models", { token: A, origin: "https://site.test" })).headers.get("Access-Control-Allow-Origin"), "https://site.test");
   assert.equal((await call("GET", "/models", { token: A, origin: "https://evil.test" })).headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("GitHub sign-in: state, safe return address, session", async () => {
+  assert.deepEqual(await (await call("GET", "/auth/providers")).json(), ["github"]);
+  assert.equal((await call("GET", "/auth/github?return=https://evil.test/")).status, 400);
+  assert.equal((await call("GET", "/auth/google?return=https://site.test/")).status, 503); // no secrets set
+
+  const start = await call("GET", "/auth/github?return=https://site.test/SHIK/?x=1");
+  assert.equal(start.status, 302);
+  const to = new URL(start.headers.get("Location"));
+  assert.equal(to.origin + to.pathname, "https://github.com/login/oauth/authorize");
+  assert.equal(to.searchParams.get("redirect_uri"), "https://api.test/auth/github/callback");
+  const state = to.searchParams.get("state");
+  assert.equal(env.KV.ttl, 600);
+
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (url.includes("access_token")) {
+      assert.equal(new URLSearchParams(init.body).get("client_secret"), "gh-secret");
+      return Response.json({ access_token: "gho_x" });
+    }
+    return Response.json({ id: 42, login: "octo", name: "", avatar_url: "javascript:alert(1)" });
+  };
+  try {
+    assert.equal((await call("GET", "/auth/github/callback?code=c&state=wrong")).status, 400);
+    const back = await call("GET", `/auth/github/callback?code=c&state=${state}`);
+    const loc = back.headers.get("Location");
+    assert.match(loc, /^https:\/\/site\.test\/SHIK\/#login=[\w-]{43}$/); // query dropped, token in the fragment
+    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`)).status, 400); // state is single-use
+    const token = loc.split("=")[1];
+    assert.deepEqual(await (await call("GET", "/auth/me", { token })).json(), { name: "octo", avatar: null, provider: "github" });
+    assert.equal((await call("POST", "/auth/logout", { token })).status, 204);
+    assert.equal((await call("GET", "/auth/me", { token })).status, 401);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("claiming an old sync code moves its models into the account", async () => {
+  const code = "c".repeat(43);
+  const old = await sha256(code);
+  await env.KV.put("m/00000000-0000-0000-0000-000000000001.json", JSON.stringify({ title: "Old", data: {}, owner: old }));
+  await env.KV.put(`u/${old}`, JSON.stringify([{ id: "00000000-0000-0000-0000-000000000001", title: "Old" }]));
+  assert.equal((await call("POST", "/auth/claim", { headers: { "X-Sync-Code": code } })).status, 401); // must be signed in
+  assert.deepEqual(await (await call("POST", "/auth/claim", { token: A, headers: { "X-Sync-Code": code } })).json(), { moved: 1 });
+  assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id: "00000000-0000-0000-0000-000000000001", title: "Old" }]);
+  assert.deepEqual(await (await call("POST", "/auth/claim", { token: B, headers: { "X-Sync-Code": code } })).json(), { moved: 0 }); // only once
+  assert.equal((await call("DELETE", "/models/00000000-0000-0000-0000-000000000001", { token: B })).status, 403);
+  assert.equal((await call("DELETE", "/models/00000000-0000-0000-0000-000000000001", { token: A })).status, 204);
 });

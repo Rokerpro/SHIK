@@ -6,7 +6,7 @@ import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
-import { hasBackend, saveModel, getModel, deleteModel, listModels, syncCode, setSyncCode } from "./saved.js";
+import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
@@ -117,7 +117,7 @@ function show(data, key = null, real = null) {
   }
   scene = sanitizeScene(data);
   if (quiz) endQuiz();
-  $("landing").hidden = true;
+  $("landing").hidden = $("auth").hidden = true;
   $("app").hidden = false;
   $("share-pop").hidden = true;
   $("share-btn").ariaExpanded = "false";
@@ -395,8 +395,6 @@ function status(msg, kind = "") {
 async function openSettings() {
   [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
-  $("sync-box").hidden = !hasBackend;
-  if (hasBackend) $("sync").value = syncCode();
   $("save").textContent = $("topic").value.trim() || photo ? "Save & build" : "Save";
   $("settings").showModal();
 }
@@ -423,11 +421,6 @@ $("save").onclick = async () => {
   }
   status("Key saved, encrypted in this browser.");
   if (build) $("gen").requestSubmit();
-  const code = $("sync").value.trim();
-  if (!hasBackend || code === syncCode()) return;
-  if (!setSyncCode(code)) return status("That sync code isn't valid: copy the whole code from your other device.", "err");
-  status("Sync code saved: showing that code's models.");
-  renderSaved();
 };
 $("forget").onclick = () => {
   setSecret(SKETCHFAB, "");
@@ -493,7 +486,8 @@ $("gen").onsubmit = async (e) => {
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in ⚙ Key to get real 3D models instead of diagrams.";
     const rec = { title: scene.title, data: scene, ...real?.saved };
     if (!real) (genRec = { rec }), ($("detail").hidden = false); // realistic detail is a second, paid step: only on request
-    if (hasBackend)
+    if (hasBackend && !(await signedIn())) note = "Sign in to save this model and get a share link.";
+    else if (hasBackend)
       try {
         const id = await saveModel(rec);
         if (genRec?.rec === rec) genRec.id = id;
@@ -534,7 +528,7 @@ $("detail").onclick = async () => {
       if (mode !== "realistic") localStorage.setItem("shik.mode", (mode = "realistic")), renderMode();
       reload();
     }
-    if (hasBackend)
+    if (hasBackend && (await signedIn()))
       try {
         // shortcut: the server has no update, so save a new copy and drop the old one (its link changes)
         const old = g.id;
@@ -603,7 +597,47 @@ async function openSaved(id) {
     if (n === shown) status(`Couldn't open that model (${e.message})`, "err");
   }
 }
-renderSaved();
+// --- Accounts (sign in with Google or GitHub; see saved.js and worker/auth.js) ---
+function showAuth(kind) {
+  const up = kind === "signup";
+  $("auth-eyebrow").textContent = up ? "Create your account" : "Welcome back";
+  $("auth-title").textContent = up ? "Sign up for SHIK" : "Sign in to SHIK";
+  const other = el("a", up ? "Sign in" : "Create an account");
+  other.href = up ? "#signin" : "#signup";
+  $("auth-switch").replaceChildren(up ? "Already have an account? " : "New to SHIK? ", other);
+  document.querySelectorAll(".providers button span").forEach((s) => (s.textContent = `${up ? "Sign up" : "Continue"} with ${s.parentNode.dataset.provider === "google" ? "Google" : "GitHub"}`));
+  $("app").hidden = $("landing").hidden = true;
+  $("auth").hidden = false;
+  $("auth").querySelector(".providers button:not([hidden])")?.focus();
+}
+let returnTo = ""; // the scene to go back to after signing in
+document.querySelector(".providers").onclick = (e) => {
+  const b = e.target.closest("button[data-provider]");
+  if (b) signIn(b.dataset.provider, returnTo);
+};
+async function renderAccount() {
+  if (!hasBackend) return;
+  const user = await me().catch(() => null);
+  $("signin-btn").hidden = !!user;
+  $("account-btn").hidden = !user;
+  $("account-pop").hidden = true;
+  if (!user) return;
+  $("account-name").textContent = user.name;
+  $("avatar").hidden = !user.avatar;
+  if (user.avatar) $("avatar").src = user.avatar;
+  $("account-via").textContent = `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
+}
+$("account-btn").onclick = () => {
+  const open = $("account-pop").hidden;
+  $("account-pop").hidden = !open;
+  $("account-btn").ariaExpanded = String(open);
+};
+$("signout").onclick = async () => {
+  await signOut();
+  status("Signed out.");
+  renderAccount();
+  renderSaved();
+};
 
 // Built-in scenes have shareable links: #engine, #heart, ... and saved models #m/<id>.
 function fromHash() {
@@ -611,13 +645,19 @@ function fromHash() {
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
   if (s) return status(""), markChip(key), openBuiltin(key);
   if (key.startsWith("m/") && hasBackend) return openSaved(key.slice(2));
-  // No scene in the link: the landing page.
   if (quiz) endQuiz();
   stopAnim();
   markChip(null);
-  $("app").hidden = true;
+  if ((key === "signin" || key === "signup") && hasBackend) return showAuth(key);
+  // No scene in the link: the landing page.
+  $("app").hidden = $("auth").hidden = true;
   $("landing").hidden = false;
 }
+// Remember the scene on screen, so signing in comes back to it.
+addEventListener("hashchange", (e) => {
+  const was = new URL(e.oldURL).hash;
+  if (/^#(signin|signup)$/.test(location.hash) && !/^#(signin|signup)$/.test(was)) returnTo = was;
+});
 $("cards").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
   if (b && !busy) location.hash = b.dataset.scene;
@@ -638,4 +678,16 @@ async function openBuiltin(key) {
   }
 }
 addEventListener("hashchange", fromHash);
-fromHash();
+(async () => {
+  const back = hasBackend && (await finishSignIn());
+  fromHash();
+  if (back?.error) status(back.error, "err");
+  else if (back) status("Signed in. Your models are saved to your account.");
+  renderAccount();
+  renderSaved();
+  if (hasBackend) {
+    const on = await providers().catch(() => []);
+    document.querySelectorAll(".providers button").forEach((b) => (b.hidden = !on.includes(b.dataset.provider)));
+    $("auth-none").hidden = on.length > 0;
+  }
+})();

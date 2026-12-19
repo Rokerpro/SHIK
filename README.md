@@ -22,7 +22,7 @@ npm test
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic built as a diagram gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
-- [x] **Saved models (backend):** every model you build is saved on the SHIK server (`worker/`: a Cloudflare Worker + Workers KV) under a random sync code kept in your browser. No account: paste the code in ⚙ API key (under Optional) on another device to see your models there. Each model gets a share link (`#m/<id>`) anyone can open; only the code's owner can delete. Saved real models reopen without calling Claude or Sketchfab.
+- [x] **Saved models (backend):** every model you build is saved on the SHIK server (`worker/`: a Cloudflare Worker + Workers KV) to your account (sign in with Google or GitHub), so they follow you to any device. Each model gets a share link (`#m/<id>`) anyone can open; only its owner can delete. Saved real models reopen without calling Claude or Sketchfab.
 - [x] **Redesign (Penpot):** new dark/light look (Space Grotesk, orange accent), a landing page with real renders of the five models (`public/thumbs/`), part search, labels on focused parts, auto-explode, share link + PNG export, quiz mode (questions built from the parts, no API call), keyboard shortcuts (press `?`), visible focus, theme and reduce-motion preferences.
 - [x] **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted (`src/vault.js`), under a non-extractable device key kept in IndexedDB. Copies of localStorage, disk dumps and devtools show only ciphertext. Code running inside the page could still use the key, since the page has to decrypt it to call the API.
 
@@ -52,4 +52,20 @@ npm run deploy                                   # rebuild the site with saving 
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
 
-Limits: 100 models per sync code, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per IP. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`.
+### Accounts (Google / GitHub sign-in)
+
+Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
+
+- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://rokerpro.github.io/SHIK/`. Callback: `https://shik-api.<you>.workers.dev/auth/github/callback`.
+- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://shik-api.<you>.workers.dev/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
+
+```bash
+npx wrangler secret put GITHUB_CLIENT_ID -c worker/wrangler.toml       # and GITHUB_CLIENT_SECRET
+npx wrangler secret put GOOGLE_CLIENT_ID -c worker/wrangler.toml       # and GOOGLE_CLIENT_SECRET
+npx wrangler deploy -c worker/wrangler.toml
+npm run deploy
+```
+
+A provider shows on the sign-in page only once both of its secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.
+
+Limits: 100 models per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per IP. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 3) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`.
