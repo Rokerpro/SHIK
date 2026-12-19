@@ -1,11 +1,11 @@
 # SHIK on Cloudflare: this Worker serves the website (dist/) and the API (/models, /auth) from one origin.
 # Deploy: npm run deploy:cf. Local: npm run build, then npm run dev:api (site + API on http://localhost:8787).
-name = "shik-api"
+name = "shik"
 main = "index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-ALLOWED_ORIGINS = "https://shik-api.roneshmhr123.workers.dev,https://rokerpro.github.io,http://localhost:5173,http://localhost:8787"
+ALLOWED_ORIGINS = "https://shik.roneshmhr123.workers.dev,https://rokerpro.github.io,http://localhost:5173,http://localhost:8787"
 
 # The built site. Static files are served straight from Cloudflare's edge (free, no Worker run);
 # only API paths reach index.js.

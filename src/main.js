@@ -1,4 +1,4 @@
-import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/inter";
 import { createViewer } from "./viewer.js";
 import { makeQuiz, hintOut } from "./quiz.js";
 import { getSecret, setSecret } from "./vault.js";

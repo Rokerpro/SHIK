@@ -96,7 +96,7 @@ async function callback(req, env, provider) {
     body: new URLSearchParams({ client_id: id, client_secret: secret, code, grant_type: "authorization_code", redirect_uri: `${url.origin}/auth/${provider}/callback` }),
   }).then((r) => r.json());
   if (!tok?.access_token) return back("login-error=failed");
-  const user = await fetch(p.user, { headers: { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json", "User-Agent": "shik-api" } }).then((r) => (r.ok ? r.json() : null));
+  const user = await fetch(p.user, { headers: { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json", "User-Agent": "shik" } }).then((r) => (r.ok ? r.json() : null));
   const prof = user && p.profile(user);
   if (!prof?.id) return back("login-error=failed");
 

@@ -42,7 +42,7 @@ The models were simplified and compressed with glTF-Transform.
 
 ## Hosting on Cloudflare
 
-One Worker (`worker/`) serves both the website (`dist/`, as static assets from Cloudflare's edge) and the API, at https://shik-api.roneshmhr123.workers.dev. Free plan, no card.
+One Worker (`worker/`) serves both the website (`dist/`, as static assets from Cloudflare's edge) and the API, at https://shik.roneshmhr123.workers.dev. Free plan, no card. (Before it served the site this Worker was named `shik-api`; the old one can be deleted in the dashboard once the new one is live. Both use the same KV namespace, so saved models carry over.)
 
 ```bash
 npm run deploy:cf      # test, build, then wrangler deploy (site + API together)
@@ -56,8 +56,8 @@ npm run deploy:cf      # test, build, then wrangler deploy (site + API together)
 
 ```bash
 npx wrangler login
-npx wrangler deploy -c worker/wrangler.toml     # prints https://shik-api.<you>.workers.dev
-echo "VITE_API=https://shik-api.<you>.workers.dev" > .env.production
+npx wrangler deploy -c worker/wrangler.toml     # prints https://shik.<you>.workers.dev
+echo "VITE_API=https://shik.<you>.workers.dev" > .env.production
 npm run deploy                                   # rebuild the site with saving on
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
@@ -66,8 +66,8 @@ npm run dev:api                                  # local API on :8787 (run dev w
 
 Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
 
-- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://rokerpro.github.io/SHIK/`. Callback: `https://shik-api.<you>.workers.dev/auth/github/callback`.
-- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://shik-api.<you>.workers.dev/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
+- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://rokerpro.github.io/SHIK/`. Callback: `https://shik.<you>.workers.dev/auth/github/callback`.
+- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://shik.<you>.workers.dev/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID -c worker/wrangler.toml       # and GITHUB_CLIENT_SECRET
