@@ -1,6 +1,6 @@
 # SHIK
 
-**Live: https://rokerpro.github.io/SHIK/**
+**Live: https://shik.roneshmhr123.workers.dev**
 
 See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Five built-in scenes are free; type any other topic to generate one with your own Claude API key.
 
@@ -17,7 +17,7 @@ npm test
 - [x] **1. 3D viewer + demo:** a hand-built laptop you can rotate, explode with a slider, click for part info, and take a guided tour. No key needed.
 - [x] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
 - [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
-- [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on GitHub Pages (`npm run deploy`).
+- [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on Cloudflare (`npm run deploy:cf`).
 - [x] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
@@ -48,7 +48,7 @@ One Worker (`worker/`) serves both the website (`dist/`, as static assets from C
 npm run deploy:cf      # test, build, then wrangler deploy (site + API together)
 ```
 
-`npm run deploy` still publishes the same build to GitHub Pages, which keeps working against the same API.
+The old address, https://rokerpro.github.io/SHIK/, only redirects here (a static page on the `gh-pages` branch).
 
 ## Backend (saved models)
 
@@ -58,7 +58,7 @@ npm run deploy:cf      # test, build, then wrangler deploy (site + API together)
 npx wrangler login
 npx wrangler deploy -c worker/wrangler.toml     # prints https://shik.<you>.workers.dev
 echo "VITE_API=https://shik.<you>.workers.dev" > .env.production
-npm run deploy                                   # rebuild the site with saving on
+npm run deploy:cf                               # rebuild and deploy with saving on
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
 
@@ -66,14 +66,13 @@ npm run dev:api                                  # local API on :8787 (run dev w
 
 Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
 
-- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://rokerpro.github.io/SHIK/`. Callback: `https://shik.<you>.workers.dev/auth/github/callback`.
+- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://shik.<you>.workers.dev`. Callback: `https://shik.<you>.workers.dev/auth/github/callback`.
 - **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://shik.<you>.workers.dev/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID -c worker/wrangler.toml       # and GITHUB_CLIENT_SECRET
 npx wrangler secret put GOOGLE_CLIENT_ID -c worker/wrangler.toml       # and GOOGLE_CLIENT_SECRET
 npx wrangler deploy -c worker/wrangler.toml
-npm run deploy
 ```
 
 A provider shows on the sign-in page only once both of its secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.

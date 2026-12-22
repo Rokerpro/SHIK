@@ -5,7 +5,7 @@ main = "index.js"
 compatibility_date = "2026-12-01"
 
 [vars]
-ALLOWED_ORIGINS = "https://shik.roneshmhr123.workers.dev,https://rokerpro.github.io,http://localhost:5173,http://localhost:8787"
+ALLOWED_ORIGINS = "https://shik.roneshmhr123.workers.dev,http://localhost:5173,http://localhost:8787"
 
 # The built site. Static files are served straight from Cloudflare's edge (free, no Worker run);
 # only API paths reach index.js.
