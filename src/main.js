@@ -479,6 +479,8 @@ const SKETCHFAB = "shik.sketchfab";
 let statusTimer;
 function status(msg, kind = "") {
   clearTimeout(statusTimer);
+  // The browser's own wording for a script file that didn't load (Chrome and Firefox, then Safari).
+  if (/dynamically imported module|importing a module script/i.test(msg)) msg = "Part of SHIK didn’t load. Check your connection, then reload the page.";
   const box = $("toast").firstElementChild;
   box.className = kind;
   box.querySelector("use").setAttribute("href", kind === "err" ? "#i-alert" : "#i-check");
@@ -487,6 +489,21 @@ function status(msg, kind = "") {
   if (!kind) statusTimer = setTimeout(status, 8000, "");
 }
 $("toast-x").onclick = () => status("");
+
+// A deploy replaces the script files, so a tab opened before it can't load the rest: reload to get the new version.
+let opening = null; // the saved model being opened, to come back to
+const RELOADED = "shik.reloaded";
+const TOPIC = "shik.topic";
+addEventListener("vite:preloadError", () => {
+  const unsaved = scene && !sceneKey && !location.hash.startsWith("#m/"); // a built model with no link would be lost
+  if (unsaved || !navigator.onLine || Date.now() - sessionStorage.getItem(RELOADED) < 60000) return; // status() explains instead
+  sessionStorage.setItem(RELOADED, Date.now());
+  sessionStorage.setItem(TOPIC, $("topic").value);
+  if (opening) history.replaceState(null, "", `#m/${opening}`);
+  location.reload();
+});
+$("topic").value ||= sessionStorage.getItem(TOPIC) ?? "";
+sessionStorage.removeItem(TOPIC);
 
 // The building screen: each step gets a check mark once the next one starts.
 function buildStep(doing, done = doing) {
@@ -698,6 +715,7 @@ async function renderSaved() {
 async function openSaved(id) {
   if (busy) return;
   const n = ++shown; // claims the screen now, so an older pending load can't replace this one
+  opening = id;
   try {
     status("Opening the model…", "busy");
     const rec = await getModel(id); // from the server, so possibly someone else's: checked like Claude's output
@@ -711,7 +729,9 @@ async function openSaved(id) {
     status("");
   } catch (e) {
     console.error(e);
-    if (n === shown) status(`Couldn't open that model (${e.message})`, "err");
+    if (n === shown) status(/import/i.test(e.message) ? e.message : `Couldn't open that model (${e.message})`, "err");
+  } finally {
+    if (opening === id) opening = null;
   }
 }
 // --- Accounts (sign in with Google or GitHub; see saved.js and worker/auth.js) ---
