@@ -1,6 +1,6 @@
 // Real artist-made models for the built-in scenes (Realistic mode), with hand-written labels and tours.
 // Each part lists regexes that pick the model's pieces by name; `omit` drops pieces that only get in the way.
-// The model files are in public/models/ (made smaller with glTF-Transform); credits are shown under the parts.
+// The model files are in public/glb/ (not models/: the Worker claims that path for its API; made smaller with glTF-Transform); credits are shown under the parts.
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { normalize, pieces, assemble } from "./model.js";
@@ -131,7 +131,7 @@ const cache = {};
 export function loadModel(key) {
   return (cache[key] ??= (async () => {
     const m = MODELS[key];
-    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`./models/${key}.glb`);
+    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`./glb/${key}.glb`);
     const list = pieces(normalize(gltf.scene), 200);
     const { scene, builders } = assemble(list, planFor(m, list.map((p) => p.name)));
     return { scene, builders, credit: m.credit };

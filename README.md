@@ -23,7 +23,7 @@ npm test
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic built as a diagram gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
 - [x] **Saved models (backend):** every model you build is saved on the SHIK server (`worker/`: a Cloudflare Worker + Workers KV) to your account (sign in with Google or GitHub), so they follow you to any device. Each model gets a share link (`#m/<id>`) anyone can open; only its owner can delete. Saved real models reopen without calling Claude or Sketchfab.
-- [x] **Redesign (Penpot, "SHIK redesign" page):** navy light/dark themes in Funnel Display and Funnel Sans, where orange only marks the part you are looking at. A landing page with a live exploded engine and renders of the five models (`public/thumbs/`), a models menu, a building screen, a bottom-sheet layout on phones, part search, labels on focused parts, auto-explode, share link + PNG export, quiz mode (questions built from the parts, no API call), keyboard shortcuts (press `?`), visible focus, theme and reduce-motion preferences.
+- [x] **Redesign (Penpot, "SHIK redesign" page):** a navy light theme and a near-black dark one, in Funnel Display and Funnel Sans, where orange only marks the part you are looking at. A landing page with a live exploded engine and renders of the five models (`public/thumbs/`), a models menu, a building screen, a bottom-sheet layout on phones, part search, labels on focused parts, auto-explode, share link + PNG export, quiz mode (questions built from the parts, no API call), keyboard shortcuts (press `?`), visible focus, theme and reduce-motion preferences.
 - [x] **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted (`src/vault.js`), under a non-extractable device key kept in IndexedDB. Copies of localStorage, disk dumps and devtools show only ciphertext. Code running inside the page could still use the key, since the page has to decrypt it to call the API.
 
 ## How it works
@@ -32,7 +32,7 @@ A scene is JSON: parts made of simple shapes (box, cylinder, sphere, cone, torus
 
 ## 3D model credits
 
-- Human heart: [BodyParts3D](https://lifesciencedb.jp/bp3d/), Copyright © 2008 Life Science Integrated Database Center, licensed [CC BY-SA 2.1 JP](https://creativecommons.org/licenses/by-sa/2.1/jp/). The simplified `public/models/heart.glb` is shared under the same license.
+- Human heart: [BodyParts3D](https://lifesciencedb.jp/bp3d/), Copyright © 2008 Life Science Integrated Database Center, licensed [CC BY-SA 2.1 JP](https://creativecommons.org/licenses/by-sa/2.1/jp/). The simplified `public/glb/heart.glb` is shared under the same license.
 - Car engine: ["Blown 454 cid V8"](https://sketchfab.com/3d-models/blown-454-cid-v8-b7a63eeaa12d4c1d93324a4c09fc79c7) by Jorma Rysky, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Drone: ["Fpv Racing Drone Quadcopter"](https://sketchfab.com/3d-models/fpv-racing-drone-quadcopter-fa8b1ca2695e4022a9b4c70401f04b05) by eagleanurag, CC BY 4.0.
 - Bicycle: ["Old Bicycle"](https://sketchfab.com/3d-models/old-bicycle-17ab00cb733443a2b552a2b620a68087) by Tidominer, CC BY 4.0.

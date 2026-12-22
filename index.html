@@ -12,7 +12,7 @@
 </script>
 <style>
   /* One rule carries the look: --signal (orange) marks the part you are looking at. Buttons, sliders and menus stay --ink. */
-  :root { --bg:#1a2936; --panel:#223444; --field:#2b3f51; --line:#3d5467; --muted:#a9bbca; --ink:#f0f5f9; --on-ink:#0f2233; --signal:#ff8a45; --tint:#45392f; --ok:#5fd3ae; --ok-bg:color-mix(in srgb, var(--ok) 14%, var(--panel)); --err:#ff9a90; --err-bg:color-mix(in srgb, var(--err) 14%, var(--panel)); --foot:#13202b; --track:#a9bbca59; --logo-l:#8fa6ba; --logo-r:#667f95; --shadow:0 10px 28px -6px #0006; --display:"Funnel Display Variable", system-ui, sans-serif; color-scheme:dark; }
+  :root { --bg:#0e0e10; --panel:#18181b; --field:#242428; --line:#38383d; --muted:#a8a8b0; --ink:#f4f4f5; --on-ink:#111113; --signal:#ff8a45; --tint:#33241a; --ok:#5fd3ae; --ok-bg:color-mix(in srgb, var(--ok) 14%, var(--panel)); --err:#ff9a90; --err-bg:color-mix(in srgb, var(--err) 14%, var(--panel)); --foot:#08080a; --track:#a8a8b059; --logo-l:#9c9ca4; --logo-r:#6e6e76; --shadow:0 10px 28px -6px #000a; --display:"Funnel Display Variable", system-ui, sans-serif; color-scheme:dark; }
   [data-theme="light"] { --bg:#e6ecf1; --panel:#ffffff; --field:#f1f5f8; --line:#d2dce4; --muted:#52667a; --ink:#0f2233; --on-ink:#ffffff; --signal:#ff6a13; --tint:#fff0e6; --ok:#0b7a5b; --ok-bg:#e3f4ee; --err:#b3261e; --err-bg:#fcebe9; --foot:#0f2233; --track:#52667a59; --logo-l:#3b5268; --logo-r:#263b4e; --shadow:0 10px 28px -6px #0f223333; color-scheme:light; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
@@ -190,6 +190,7 @@
   #how h3 { font-size:24px; line-height:1.4; } #how li p { font-size:16px; line-height:1.5; color:var(--muted); margin-top:6px; max-width:360px; }
   footer { background:var(--foot); color:#f0f5f9; --ink:#f0f5f9; --logo-l:#8fa6ba; --logo-r:#667f95; --signal:#ff8a45; min-height:260px; padding-block:64px; display:flex; justify-content:space-between; gap:40px; }
   footer h2 { font-size:28px !important; line-height:1.3 !important; } footer p { font-size:16px; line-height:1.5; color:#a9bbca; margin-top:8px; max-width:560px; }
+  [data-theme="dark"] footer { --ink:#f4f4f5; --logo-l:#9c9ca4; --logo-r:#6e6e76; color:var(--ink); } [data-theme="dark"] footer p { color:var(--muted); }
   footer nav { display:flex; gap:24px; align-items:center; height:32px; } footer nav a { text-decoration:none; } footer .logo { margin-right:4px; }
 
   /* Building */
@@ -212,6 +213,7 @@
   /* Dialogs */
   dialog { background:var(--panel); color:var(--ink); border:0; border-radius:20px; width:min(600px, calc(100% - 24px)); padding:36px 40px 32px; max-height:calc(100% - 24px); }
   dialog::backdrop { background:#0f223380; }
+  [data-theme="dark"] dialog::backdrop { background:#000a; }
   dialog h2 { font-size:32px; line-height:1.3; padding-right:44px; }
   dialog .x { position:absolute; top:28px; right:20px; }
   #settings .intro { font-size:16px; line-height:1.5; color:var(--muted); margin:6px 0 20px; }

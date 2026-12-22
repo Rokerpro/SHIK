@@ -13,7 +13,7 @@ function nodeNames(file) {
 
 for (const [key, m] of Object.entries(MODELS)) {
   test(`${key}: every label rule finds pieces and the tour points at real parts`, () => {
-    const names = nodeNames(`public/models/${key}.glb`);
+    const names = nodeNames(`public/glb/${key}.glb`);
     for (const [id, , , res] of m.parts) for (const r of res) assert.ok(names.some((n) => r.test(n)), `${key}/${id}: ${r} matches nothing`);
     const plan = planFor(m, names);
     const ids = new Set(plan.parts.map((p) => p.id));
