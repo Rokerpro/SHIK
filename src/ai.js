@@ -26,11 +26,13 @@ const Scene = z.object({
 });
 
 const SYSTEM = `You build 3D exploded-view explainer models of real objects and systems, like a great textbook illustration.
-Model the topic as 8-25 parts made from simple primitives.
+Model the topic as 12-30 parts made from simple primitives (fewer only if the real thing has fewer).
+Show the inside, like a teardown: the components that make it work matter more than the casing, and each gets its own part. For electronics that means the circuit board and, sitting on it, the main chips (processor, memory, storage, power, radios), plus battery, cooling, screen layers, cameras, speakers, motors, antennas and connectors, whichever the real device has.
+A general or ambiguous name means the common modern everyday version (e.g. "mobile" = a modern smartphone).
 Coordinates: y is up, the assembled object is centered at the origin. Use centimeters at real scale when sensible; scale very tiny or huge things so the whole model is 10-100 units across.
 Shapes and what size means: box = {x: width, y: height, z: depth}; cylinder and cone = {x: diameter, y: height, z: unused}, axis along y; sphere = {x: diameter}; torus = {x: ring diameter, y: tube diameter}, ring in the x-y plane. rotation is Euler degrees {x, y, z}; use it to orient parts (e.g. z: 90 lays a cylinder along x).
 position is where the part sits when assembled. Put parts where they really go (inside the casing, on the board, attached to their neighbors), not floating.
-explode is the offset at full explosion: move each part away along the direction it would come off during disassembly, far enough that it no longer overlaps others (usually 0.5-1.5x the model size). Outer shells move most; inner parts can move less.
+explode is the offset at full explosion: move each part away along the direction it would come off during disassembly, far enough that it no longer overlaps others (usually 0.5-1.5x the model size). Outer shells move most; inner parts can move less. For flat layered things (phones, tablets, boards), spread the layers along the thin axis, each at its own distance (0.1-0.8x the model size), and lift chips clear of their board. Stand phones and tablets upright with the screen facing +z.
 Colors: realistic but distinguishable, as "#rrggbb". opacity 0.25-0.4 for outer casings or shells that would hide the inside, otherwise 1.
 Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence description of what it does and why it matters.
 tour: 4-8 steps that teach how the thing works or is put together, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
@@ -62,7 +64,7 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
 
   let res;
   try {
-    res = await client.beta.messages.parse(params);
+    res = await client.beta.messages.stream(params).finalMessage(); // streamed: the SDK refuses long requests otherwise
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error("That API key was rejected. Check it under API key.");
     if (e instanceof Anthropic.PermissionDeniedError) throw new Error("This key can't use that model.");
@@ -102,8 +104,8 @@ export async function topicFromPhoto(image, { apiKey, hint = "" }) {
 const Shape = z.object({ kind: z.enum(KINDS), size: V, points: z.array(V), position: V, rotation: V, material: z.enum(MATERIALS), color: z.string(), opacity: z.number() });
 const Detail = z.object({ parts: z.array(z.object({ id: z.string(), shapes: z.array(Shape) })) });
 
-const DETAIL_SYSTEM = `You turn a rough 3D explainer model into a realistic one. Each part is now a single simple primitive; replace it with 1-10 detailed shapes that look like the real thing (a piston: a lathe with ring grooves and a pin; a bolt: a cylinder head and a coil thread; a hose: a pipe along a curve; an organ: overlapping ellipsoids in tissue).
-Build each part in its own local frame: the origin is the part's center and the axes are those of its primitive before rotation (cylinders, cones and lathes run along y; a torus ring lies in the x-y plane). Keep the part about the size of its primitive so it still fits its neighbors.
+const DETAIL_SYSTEM = `You turn a rough 3D explainer model into a realistic one. Each part is now a single simple primitive; replace it with 1-10 detailed shapes that look like the real thing (a piston: a lathe with ring grooves and a pin; a bolt: a cylinder head and a coil thread; a hose: a pipe along a curve; an organ: overlapping ellipsoids in tissue; a circuit board: a thin board with small dark chips, metal shields and gold connectors on its face, leaving room for the chips that are parts of their own; a chip: a dark package with a metal lid or contacts; a camera: a housing with a metal ring and a glass lens; a battery: a wrapped cell with a label and a connector tab; a screen: a glass slab with a slightly inset glow panel).
+Build each part in its own local frame: the origin is the part's center and the axes are those of its primitive before rotation (cylinders, cones and lathes run along y; a torus ring lies in the x-y plane). Keep the part about the size of its primitive so it still fits its neighbors. Each part's position and rotation in the assembled object are given so you know what is next to it and which way it faces (a rear camera's lens points out of the back); don't apply them yourself. Lenses, screws and other round details on a face that points along z need rotation x: 90.
 Shapes (sizes in the model's units):
 - box: size = {x: width, y: height, z: depth}, slightly rounded edges.
 - cylinder: size = {x: top diameter, y: height, z: bottom diameter, or 0 for the same}, axis along y. Cones and tapers use z.
@@ -117,13 +119,13 @@ material: steel, dark-steel, aluminum, cast-aluminum, cast-iron, copper, brass, 
 Cover every part id you're given, in the same order.`;
 
 export async function generateDetail(scene, { apiKey, model }) {
-  const parts = scene.parts.map(({ id, name, shape, size, color, opacity }) => ({ id, name, shape, size, color, opacity }));
+  const parts = scene.parts.map(({ id, name, shape, size, position, rotation, color, opacity }) => ({ id, name, shape, size, position, rotation, color, opacity }));
   const raw = await askClaude({
     apiKey,
     model,
     system: DETAIL_SYSTEM,
     schema: Detail,
-    maxTokens: 20000, // the SDK refuses larger non-streaming requests
+    maxTokens: 48000, // 30 parts of up to 10 shapes each
     content: `Object: ${scene.title}\nParts:\n${JSON.stringify(parts)}`,
   });
   return sanitizeDetail(raw, new Set(parts.map((p) => p.id)));

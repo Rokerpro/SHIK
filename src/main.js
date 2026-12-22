@@ -591,7 +591,7 @@ $("gen").onsubmit = async (e) => {
   $("build-steps").replaceChildren();
   try {
     const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
-    const ai = await import("./ai.js"); // SDK loads only when needed
+    const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]); // SDK loads only when needed
     ai.spend.usd = 0;
     const image = photo;
     if (image) {
@@ -607,15 +607,22 @@ $("gen").onsubmit = async (e) => {
       const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
       real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: buildStep });
     }
-    if (!real) buildStep(sketchfabToken ? "No close match, so building a diagram" : "Building and naming the parts");
+    if (!real) buildStep(sketchfabToken ? "No model shows the inside, so building one" : "Building and naming the parts", "Built and named the parts");
     const data = real ? real.scene : await ai.generateScene(topic, { apiKey, model, image });
+    // Realistic mode includes the realistic detail; Simple mode stays cheap and offers it as a button.
+    let detail = null;
+    if (!real && mode === "realistic") {
+      buildStep("Adding chips, screws and materials", "Added realistic detail");
+      detail = await ai.generateDetail(data, { apiKey, model }).catch((err) => (console.error(err), null)); // keep the paid-for diagram; the button can retry
+    }
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
-    const rec = { title: scene.title, data: scene, ...real?.saved };
-    if (!real) (genRec = { rec }), ($("detail").hidden = false); // realistic detail is a second, paid step: only on request
+    const rec = { title: scene.title, data: scene, ...real?.saved, ...(detail && { detail }) };
+    if (detail) (genBuilders = buildDetail(detail)), reload();
+    else if (!real) (genRec = { rec }), ($("detail").hidden = false);
     if (hasBackend && !(await signedIn())) note = "Sign in to save this model and get a share link.";
     else if (hasBackend)
       try {
@@ -627,6 +634,7 @@ $("gen").onsubmit = async (e) => {
         console.error(err);
         note ||= `Couldn't save this model (${err.message})`;
       }
+    if (!real && !detail && mode === "realistic") note = `Couldn't add the realistic detail: press Add realistic detail to retry. ${note}`;
     status(`${costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
