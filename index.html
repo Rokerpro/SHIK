@@ -48,7 +48,7 @@
   .examples .label { margin:0 26px 0 0; font-size:12px; font-weight:600; }
   .examples button, .chip button { border-radius:var(--r); padding:5px 15px; font-size:13px; font-weight:500; }
   .examples button.on, #parts button.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:700; }
-  #saved { display:contents; } .chip { display:inline-flex; } .chip button:first-child { border-radius:var(--r) 0 0 border-radius:var(--r); } .chip .del { border-left:0; border-radius:0 var(--r) var(--r) 0; padding:5px 10px; }
+  #saved { display:contents; } .chip { display:inline-flex; } .chip button:first-child { border-radius:var(--r) 0 0 var(--r); } .chip .del { border-left:0; border-radius:0 var(--r) var(--r) 0; padding:5px 10px; }
   #status { margin-left:auto; font-size:13px; color:var(--muted); }
   #status.err { color:var(--err); font-weight:600; }
   #status.busy::before { content:""; display:inline-block; width:10px; height:10px; margin-right:6px; border-radius:50%; background:var(--accent); animation:pulse 1s infinite alternate; }
@@ -155,7 +155,7 @@
   .privacy { color:var(--faint); font-size:13px; margin:48px 0 0; }
 
   /* Dialogs */
-  dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); 12px; width:min(560px, calc(100% - 24px)); padding:36px; max-height:calc(100% - 24px); }
+  dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:12px; width:min(560px, calc(100% - 24px)); padding:36px; max-height:calc(100% - 24px); }
   dialog::backdrop { background:#000a; }
   dialog h2 { margin:4px 0 12px; font-size:28px; }
   dialog .x { position:absolute; top:28px; right:28px; width:30px; height:30px; padding:0; border-radius:50%; }
@@ -194,7 +194,7 @@
   #account-pop p { margin:0 0 14px; }
   #signout { width:100%; }
   #auth { overflow:auto; display:grid; place-items:center; padding:48px 16px; }
-  .authcard { width:min(480px, 100%); background:var(--panel); border:1px solid var(--line); 12px; padding:40px; box-shadow:var(--shadow); }
+  .authcard { width:min(480px, 100%); background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:40px; box-shadow:var(--shadow); }
   .authcard h2 { margin:6px 0 12px; font-size:30px; }
   .providers { display:grid; gap:12px; margin:0 0 24px; }
   .providers button { height:52px; display:flex; align-items:center; justify-content:center; gap:12px; font-size:15px; background:var(--field); }
