@@ -8,7 +8,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const DEG = Math.PI / 180;
-const HIGHLIGHT = new THREE.Color("#ff7a1a");
+const HIGHLIGHT = new THREE.Color("#ff6a13");
 
 function geometry({ shape, size: { x, y, z } }) {
   switch (shape) {
@@ -69,6 +69,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   let nodes = [];
   let explodeT = 0;
   let useComposer = false;
+  let footer = 0; // pixels the controls bar covers at the bottom
   let fly = null; // camera animation target: { pos, look }
   controls.addEventListener("start", () => (fly = null)); // user takes over
 
@@ -79,15 +80,32 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
 
   const boxOf = (objs) => objs.reduce((b, o) => b.expandByObject(o), new THREE.Box3());
 
-  // Fly the camera so `objs` fill the view, keeping the current viewing angle.
-  function frame(objs = nodes) {
-    if (!objs.length) return;
-    const box = boxOf(objs);
-    const center = box.getCenter(new THREE.Vector3());
-    const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.5);
-    const dist = (radius / Math.sin((camera.fov * DEG) / 2)) * 1.05;
-    const dir = camera.position.clone().sub(controls.target).normalize();
-    fly = { pos: center.clone().addScaledVector(dir, dist), look: center };
+  // Fly the camera so the whole model fills the view, keeping the current viewing angle.
+  // Fits the model's outline as seen from that angle, so it's centered on screen and tall (phone) views don't cut it off.
+  function frame() {
+    if (!nodes.length) return;
+    resize(); // the view may have just changed size, before the observer reports it
+    group.updateMatrixWorld(true); // just loaded or exploded, not drawn yet
+    const back = camera.position.clone().sub(controls.target).normalize();
+    const right = new THREE.Vector3().crossVectors(camera.up, back).normalize();
+    const up = new THREE.Vector3().crossVectors(back, right);
+    const seen = new THREE.Box3(); // in camera axes
+    const p = new THREE.Vector3();
+    for (const n of nodes) n.traverse((o) => {
+      if (!o.isMesh) return;
+      const { min, max } = new THREE.Box3().setFromObject(o);
+      for (let k = 0; k < 8; k++) {
+        p.set(k & 1 ? max.x : min.x, k & 2 ? max.y : min.y, k & 4 ? max.z : min.z);
+        seen.expandByPoint(new THREE.Vector3(p.dot(right), p.dot(up), p.dot(back)));
+      }
+    });
+    const c = seen.getCenter(new THREE.Vector3());
+    const size = seen.getSize(new THREE.Vector3());
+    const tan = Math.tan((camera.fov * DEG) / 2);
+    const free = 1 - footer / canvas.parentElement.clientHeight; // share of the height above the controls bar
+    const dist = Math.max((Math.max(size.y / free, size.x / camera.aspect) / 2 / tan) * 1.12 + size.z * 0.15, 1);
+    const center = right.multiplyScalar(c.x).addScaledVector(up, c.y - dist * tan * (1 - free)).addScaledVector(back, c.z);
+    fly = { pos: center.clone().addScaledVector(back, dist), look: center };
   }
 
   // Each material remembers its own resting look, so highlighting can fade and restore it.
@@ -144,8 +162,9 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     floor.position.set(center.x, box.min.y - r * 0.02, center.z);
     floor.scale.setScalar(r * 6);
     ao.updateGtaoMaterial({ radius: r * 0.06, thickness: r * 0.03, distanceFallOff: 1, scale: 1.2 });
-    if (!keepView) {
-      // Frame the fully exploded model so nothing leaves the screen when the slider moves.
+    setExplode(t);
+    focus([], false);
+    if (!keepView && nodes.length) {
       camera.position.set(1, 0.8, 1.3);
       controls.target.set(0, 0, 0);
       frame();
@@ -153,8 +172,6 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
       controls.target.copy(fly.look);
       fly = null;
     }
-    setExplode(t);
-    focus([], !keepView);
   }
 
   // Highlight the given part ids and fade the rest; [] resets. reframe=false keeps the camera still.
@@ -173,7 +190,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
         m.depthWrite = m.opacity >= 1;
       }
     }
-    if (reframe) frame(ids.length ? nodes.filter((n) => ids.includes(n.userData.part.id)) : nodes);
+    if (reframe) frame();
   }
 
   const ray = new THREE.Raycaster();
@@ -195,18 +212,21 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) onPick(hit(e)); // ignore drags
   });
 
-  new ResizeObserver(() => {
+  function resize() {
     const { clientWidth: w, clientHeight: h } = canvas.parentElement;
+    if (!w || !h) return; // hidden
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
-  }).observe(canvas.parentElement);
+  }
+  new ResizeObserver(resize).observe(canvas.parentElement);
 
   let still = false; // reduced motion: camera moves jump instead of gliding
   const draw = () => (useComposer ? composer.render() : renderer.render(scene, camera));
   renderer.setAnimationLoop(() => {
+    if (!canvas.clientWidth) return; // hidden
     if (fly) {
       camera.position.lerp(fly.pos, still ? 1 : 0.08);
       controls.target.lerp(fly.look, still ? 1 : 0.08);
@@ -217,11 +237,20 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     onFrame?.();
   });
 
-  // Where a part's center is on screen, in canvas pixels (null when behind the camera), for HTML labels.
-  function anchor(id) {
+  // On the landing page the model sits in a scrolling page: leave the wheel and vertical swipes to the page.
+  function setEmbedded(on) {
+    footer = on ? 0 : 72;
+    controls.enableZoom = controls.enablePan = !on;
+    canvas.style.touchAction = on ? "pan-y" : "none";
+  }
+
+  // Where a part is on screen, in canvas pixels (null when behind the camera), for HTML labels.
+  // `at` moves the point off the part's center, from -1 to 1 along each axis of its box.
+  function anchor(id, at = [0, 0, 0]) {
     const n = nodes.find((n) => n.userData.part.id === id);
     if (!n) return null;
-    const p = boxOf([n]).getCenter(new THREE.Vector3()).project(camera);
+    const box = boxOf([n]);
+    const p = box.getSize(new THREE.Vector3()).multiplyScalar(0.5).multiply(new THREE.Vector3(...at)).add(box.getCenter(new THREE.Vector3())).project(camera);
     return p.z > 1 ? null : { x: ((p.x + 1) / 2) * canvas.clientWidth, y: ((1 - p.y) / 2) * canvas.clientHeight };
   }
 
@@ -231,5 +260,5 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     return canvas.toDataURL(type);
   }
 
-  return { load, setExplode, focus, anchor, snapshot, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
+  return { load, setExplode, focus, anchor, snapshot, setEmbedded, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
 }

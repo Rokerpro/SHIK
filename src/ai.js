@@ -64,7 +64,7 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
   try {
     res = await client.beta.messages.parse(params);
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error("That API key was rejected. Check it in Settings.");
+    if (e instanceof Anthropic.AuthenticationError) throw new Error("That API key was rejected. Check it under API key.");
     if (e instanceof Anthropic.PermissionDeniedError) throw new Error("This key can't use that model.");
     if (e instanceof Anthropic.RateLimitError) throw new Error("Rate limited by Anthropic. Wait a moment and retry.");
     if (e instanceof Anthropic.APIConnectionError) throw new Error("Couldn't reach Anthropic. Check your connection.");

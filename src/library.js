@@ -46,12 +46,12 @@ title: a short title for the lesson. summary: 1-2 sentences on what the thing is
 tour: 4-8 steps that teach how the thing works, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
 Plain text only, no markdown.`;
 
-// onStatus(text) reports progress. Returns null when the library has nothing suitable.
+// onStatus(doing, done) reports progress: the step now running, and its text once finished. Returns null when the library has nothing suitable.
 export async function libraryScene(topic, { apiKey, model, sketchfabToken, onStatus = () => {} }) {
   const ask = (o) => askClaude({ apiKey, model, ...o });
   const small = (o) => askClaude({ apiKey, model: SMALL, ...o }); // cheap model for the helper steps
 
-  onStatus("Searching the model library…");
+  onStatus("Searching the model library", "Searched the model library");
   const { queries } = await small({
     system: "Write 1-3 short search queries (2-4 words each) to find a 3D model of the physical object at the heart of the topic on a 3D model site. Most specific first.",
     content: `Topic: ${topic}`,
@@ -67,7 +67,7 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
   const candidates = found.slice(0, 12);
   if (!candidates.length) return null;
 
-  onStatus(`Comparing ${candidates.length} models…`);
+  onStatus(`Comparing ${candidates.length} models`, `Compared ${candidates.length} models`);
   const content = [{ type: "text", text: `Topic: ${topic}\nCandidates:` }];
   candidates.forEach((m, i) => {
     content.push({ type: "text", text: `${i}: "${m.name}" by ${m.user?.username}. ${m.faceCount} faces. Tags: ${(m.tags ?? []).map((t) => t.name).slice(0, 10).join(", ")}. ${(m.description ?? "").slice(0, 200)}` });
@@ -77,15 +77,15 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
   const pick = candidates[choice];
   if (!pick) return null;
 
-  onStatus(`Downloading "${pick.name}"…`);
+  onStatus("Downloading the best match", "Downloaded the best match");
   const dl = await fetch(`${API}/models/${pick.uid}/download`, { headers: { Authorization: `Token ${sketchfabToken}` } });
-  if (dl.status === 401 || dl.status === 403) throw new Error("Sketchfab rejected that token. Check it in Settings.");
+  if (dl.status === 401 || dl.status === 403) throw new Error("Sketchfab rejected that token. Check it under API key.");
   if (!dl.ok) throw new Error(`Sketchfab download failed (${dl.status}).`);
   const glb = (await dl.json()).glb;
   if (!glb?.url) return null;
   const buf = await (await fetch(glb.url)).arrayBuffer();
 
-  onStatus("Labeling the parts…");
+  onStatus("Labeling the parts", "Labeled the parts");
   const list = await load(buf);
   const plan = await ask({
     system: LABEL_SYSTEM,

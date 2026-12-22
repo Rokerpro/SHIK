@@ -1,6 +1,8 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/funnel-display";
+import "@fontsource-variable/funnel-sans";
 import { createViewer } from "./viewer.js";
 import { makeQuiz, hintOut } from "./quiz.js";
+import { questionText, buildingTitle } from "./text.js";
 import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
@@ -10,6 +12,11 @@ import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, pro
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
+const icon = (id) => {
+  const t = document.createElement("template");
+  t.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+  return t.content.firstChild;
+};
 
 let scene = null;
 let sceneKey = null; // built-in scene key, null for generated scenes
@@ -28,7 +35,10 @@ const hooks = {
     }
     $("canvas").style.cursor = part ? "pointer" : "grab";
   },
-  onPick: (part) => quiz || select(part),
+  onPick(part) {
+    if (document.body.dataset.view === "landing") part && (location.hash = "engine"); // the hero engine opens in the viewer
+    else if (!quiz) select(part);
+  },
   onFrame: () => placeCallouts(),
 };
 let viewer;
@@ -38,36 +48,90 @@ try {
   const msg = el("p", "Your browser or device can't show 3D right now (WebGL is off or unsupported). Try another browser, or turn on hardware acceleration.");
   msg.id = "nogl";
   $("canvas").replaceWith(msg);
+  document.body.dataset.view = "app";
+  $("app").hidden = false;
   throw e; // nothing else on the page works without the viewer
 }
 
-// Highlight the example chip for the scene on screen (none for generated scenes).
-const markChip = (key) => document.querySelectorAll("#examples button").forEach((b) => b.classList.toggle("on", b.dataset.scene === key));
+// Which screen is showing: landing, building, auth or app. The landing hero borrows the 3D view, its
+// controls and the ask bar, so there is one of each on the page.
+const popovers = () => document.querySelectorAll("[popover]:popover-open").forEach((p) => p.hidePopover());
+function view(name) {
+  const was = document.body.dataset.view;
+  document.body.dataset.view = name;
+  for (const id of ["landing", "building", "auth", "app"]) $(id).hidden = id !== name;
+  const home = name === "landing";
+  const move = (node, to) => node.parentNode === to || to.append(node);
+  move($("view"), $(home ? "hero-view" : "stage"));
+  move($("controls"), $(home ? "hero-view" : "stage"));
+  move($("gen"), $(home ? "hero-ask" : "head-ask"));
+  viewer.setEmbedded(home);
+  popovers();
+  if (name !== "app") $("models-label").textContent = "Models";
+  if (name !== was) stopAnim(), ($("tip").hidden = true);
+  if (name === "app" && was !== "app") setExplode(0.55); // partly open, so the insides show
+}
+
+// Mark the ready-made model on screen in the models menu (none for generated scenes).
+const markChip = (key) =>
+  document.querySelectorAll("#examples button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.scene === key);
+    b.ariaCurrent = b.dataset.scene === key ? "true" : null;
+  });
+
+function markPart(id) {
+  document.querySelectorAll("#parts button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.id === id);
+    b.ariaPressed = String(b.dataset.id === id);
+    if (b.dataset.id === id) b.scrollIntoView({ block: "nearest" });
+  });
+}
 
 function select(part) {
   step = -1;
   renderTour();
-  $("info").replaceChildren(...(part ? [el("h3", part.name), el("p", part.description)] : []));
+  $("info").textContent = part ? `${part.name}. ${part.description}` : "";
   viewer.focus((lastFocus = part ? [part.id] : []));
-  document.querySelectorAll("#parts button").forEach((b) => b.classList.toggle("on", b.dataset.id === part?.id));
+  markPart(part?.id);
 }
 
 function goStep(i) {
   if (quiz) endQuiz();
   step = i;
   renderTour();
-  $("info").replaceChildren();
-  document.querySelectorAll("#parts button").forEach((b) => b.classList.remove("on"));
+  $("info").textContent = "";
+  markPart(null);
   viewer.focus((lastFocus = i < 0 ? [] : scene.tour[i].focus));
+}
+
+const segments = (box, n, now, cls) => box.replaceChildren(...Array.from({ length: n }, (_, k) => el("i", "", k < now ? "past" : k === now ? cls : "")));
+function pane(name) {
+  for (const id of ["explore", "tour", "quiz"]) $(id).hidden = id !== name;
+  document.querySelector("aside").dataset.pane = name;
 }
 
 function renderTour() {
   const t = scene.tour;
-  $("tour-step").replaceChildren(...(step < 0 ? [] : [el("h3", `${step + 1}/${t.length} · ${t[step].title}`), el("p", t[step].text)]));
-  $("tour-start").hidden = step >= 0 || !t.length;
-  $("tour-nav").hidden = step < 0;
-  $("prev").disabled = step <= 0;
-  $("next").textContent = step === t.length - 1 ? "Finish" : "Next";
+  $("tour-start").hidden = !t.length;
+  if (step < 0) return pane("explore");
+  pane("tour");
+  $("steps").replaceChildren(
+    ...t.map((s, i) => {
+      const li = el("li", "", i < step ? "done" : i === step ? "now" : "");
+      const b = el("button", s.title);
+      b.type = "button";
+      b.onclick = () => i !== step && goStep(i);
+      li.append(b);
+      if (i === step) b.ariaCurrent = "step", li.append(el("p", s.text));
+      return li;
+    }),
+  );
+  $("steps").children[step].scrollIntoView({ block: "nearest" });
+  segments($("t-segs"), t.length, step, "cur");
+  $("t-count").textContent = `Step ${step + 1} of ${t.length}`;
+  $("tour-live").textContent = `Step ${step + 1} of ${t.length}. ${t[step].title}. ${t[step].text}`;
+  $("prev").disabled = step === 0;
+  $("next").textContent = step === t.length - 1 ? "Finish" : `Next: ${t[step + 1].title}`;
 }
 
 // Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
@@ -79,13 +143,14 @@ const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[scene
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
 function reload() {
   viewer.load(scene, builders(), { keepView: true });
-  viewer.setExplode(+$("explode").value);
   viewer.focus(lastFocus, false);
 }
 function renderMode() {
   document.querySelectorAll("#mode button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
-  $("mode").dataset.mode = mode; // moves the sliding pill
+  $("m-mode").textContent = `Switch to ${mode === "simple" ? "Realistic" : "Simple"}`;
 }
+const otherMode = () => document.querySelector(`#mode [data-mode="${mode === "simple" ? "realistic" : "simple"}"]`).click();
+$("m-mode").onclick = () => (popovers(), otherMode());
 $("mode").onclick = (e) => {
   const b = e.target.closest("button[data-mode]");
   if (!b || b.dataset.mode === mode || !scene) return;
@@ -104,7 +169,7 @@ function show(data, key = null, real = null) {
   modelBuilders = real?.builders ?? null;
   genBuilders = genRec = null;
   $("detail").hidden = true;
-  $("mode").hidden = !!real && !key;
+  $("mode").hidden = $("m-mode").hidden = !!real && !key;
   const c = real?.credit;
   $("credit").hidden = !c;
   if (c) {
@@ -117,49 +182,76 @@ function show(data, key = null, real = null) {
   }
   scene = sanitizeScene(data);
   if (quiz) endQuiz();
-  $("landing").hidden = $("auth").hidden = true;
-  $("app").hidden = false;
-  $("share-pop").hidden = true;
-  $("share-btn").ariaExpanded = "false";
-  $("eyebrow").textContent = key ? document.querySelector(`#examples [data-scene="${key}"]`).textContent : real ? "Real 3D model" : "Generated";
+  view("app");
+  $("models-label").textContent = key ? document.querySelector(`#examples [data-scene="${key}"]`).textContent.trim() : scene.title;
   $("title").textContent = scene.title;
   $("summary").textContent = scene.summary;
   $("canvas").ariaLabel = `3D model of ${scene.title}: ${scene.summary} Parts: ${scene.parts.map((p) => p.name).join(", ")}. Drag to rotate, scroll to zoom, click a part to learn about it.`;
   $("parts").replaceChildren(
     ...scene.parts.map((p) => {
       const b = el("button", p.name);
-      b.append(el("small", p.description.split(/(?<=\.)\s/)[0]));
+      b.type = "button";
+      b.append(el("small", p.description));
       b.dataset.id = p.id;
-      b.onclick = () => select(p);
+      b.onclick = () => select(b.classList.contains("on") ? null : p);
       return el("li").appendChild(b).parentNode;
     }),
   );
   $("psearch").value = "";
+  $("psearch").placeholder = `Search ${scene.parts.length} parts`;
   filterParts();
   viewer.load(scene, builders());
-  viewer.setExplode(+$("explode").value); // browsers restore the slider on reload
   goStep(-1);
 }
 
-$("explode").oninput = (e) => viewer.setExplode(+e.target.value);
+$("explode").oninput = (e) => setExplode(+e.target.value);
+$("handle").onclick = () => ($("handle").ariaExpanded = String(document.querySelector("aside").classList.toggle("tall")));
 $("tour-start").onclick = () => goStep(0);
 $("prev").onclick = () => goStep(step - 1);
 $("next").onclick = () => goStep(step + 1 < scene.tour.length ? step + 1 : -1);
 $("exit").onclick = () => goStep(-1);
 
-// --- Labels on the 3D view: a callout for each focused part ("?" in the quiz) ---
+// --- Labels on the 3D view: a pin, a leader line and a name for each focused part ("?" in the quiz) ---
+// The landing engine has its own: [part, name, label offset from the pin, pin position in the part's box].
+const HERO = [
+  ["ignition", "Spark wires", 200, -28],
+  ["intake", "Air scoop", 160, -10],
+  ["exhaust", "Exhaust headers", 120, -40, [0, 0, -0.8]],
+  ["block", "Engine block", 215, -80],
+  ["transmission", "Transmission", 60, -100],
+  ["cooling", "Radiator and fan", -60, 190],
+];
 function placeCallouts() {
-  const ids = $("app").hidden ? [] : lastFocus.slice(0, 4);
   const box = $("labels");
-  while (box.children.length < ids.length) box.append(Object.assign(el("div", "", "callout"), { innerHTML: "<i></i><b></b><span></span>" }));
+  const W = box.clientWidth;
+  const home = document.body.dataset.view === "landing";
+  const want = home
+    ? HERO.slice(0, W < 560 ? 1 : 6).map(([id, text, dx, dy, at], i) => ({ id, text, dx: W < 560 ? 50 : dx, dy: W < 560 ? -74 : dy, at, hot: !i }))
+    : $("app").hidden ? [] : lastFocus.slice(0, 4).map((id) => ({ id, text: quiz ? "?" : (scene.parts.find((p) => p.id === id)?.name ?? ""), dx: Math.min(200, W * 0.2), dy: -44, hot: true }));
+  while (box.children.length < want.length) box.append(Object.assign(el("div", "", "callout"), { innerHTML: "<svg><path/><circle/></svg><span></span>" }));
+  const shown = [];
   [...box.children].forEach((c, i) => {
-    const at = i < ids.length && viewer.anchor(ids[i]);
-    c.hidden = !at;
-    if (!at) return;
-    c.style.left = `${at.x}px`;
-    c.style.top = `${at.y}px`;
-    c.lastChild.textContent = quiz ? "?" : (scene.parts.find((p) => p.id === ids[i])?.name ?? "");
+    const w = want[i];
+    const p = w && viewer.anchor(w.id, w.at);
+    c.hidden = !p;
+    if (!p) return;
+    c.classList.toggle("hot", w.hot);
+    if (c.lastChild.textContent !== w.text) c.lastChild.textContent = w.text;
+    shown.push({ c, p, w, y: p.y + w.dy });
   });
+  let floor = home ? 0 : 16; // the lowest y still free: labels stack instead of overlapping
+  for (const { c, p, w, y } of shown.sort((a, b) => a.y - b.y)) {
+    const tag = c.lastChild;
+    const left = w.dx < 0 ? p.x + w.dx - tag.offsetWidth : Math.max(8, Math.min(p.x + w.dx, W - tag.offsetWidth - (home ? 0 : 12)));
+    const top = Math.max(floor, y - 16);
+    if (w.dx > 0) floor = top + 40;
+    tag.style.left = `${left}px`;
+    tag.style.top = `${top}px`;
+    const svg = c.firstChild;
+    svg.style.left = `${p.x}px`;
+    svg.style.top = `${p.y}px`;
+    svg.firstChild.setAttribute("d", `M0 0L${left + (w.dx < 0 ? tag.offsetWidth : 0) - p.x} ${top + 16 - p.y}`);
+  }
 }
 
 // --- Part search ---
@@ -172,7 +264,6 @@ function filterParts() {
     b.parentNode.hidden = !hit;
     n += hit;
   }
-  $("parts").classList.toggle("rows", !!q);
   $("pcount").textContent = q ? (n ? `Showing ${n} of ${buttons.length} parts matching "${q}"` : `No parts match "${q}"`) : "";
 }
 $("psearch").oninput = filterParts;
@@ -182,12 +273,12 @@ let reduce = false;
 let anim = null; // requestAnimationFrame id
 function setExplode(t) {
   $("explode").value = t;
+  $("explode").style.setProperty("--p", `${t * 100}%`);
   viewer.setExplode(t);
 }
 function stopAnim() {
   cancelAnimationFrame(anim);
   anim = null;
-  $("play").textContent = "▶";
   $("play").ariaPressed = "false";
 }
 // Move the slider to `to` over ~0.8 s, or forever back and forth when `to` is null.
@@ -197,7 +288,7 @@ function animate(to) {
   let t = +$("explode").value;
   let dir = to == null ? (t >= 1 ? -1 : 1) : Math.sign(to - t);
   let last = performance.now();
-  if (to == null) ($("play").textContent = "❚❚"), ($("play").ariaPressed = "true");
+  if (to == null) $("play").ariaPressed = "true";
   const tick = (now) => {
     t += (dir * (now - last)) / (to == null ? 2000 : 800);
     last = now;
@@ -212,26 +303,23 @@ $("explode").addEventListener("input", stopAnim);
 $("play").onclick = () => (anim && $("play").ariaPressed === "true" ? stopAnim() : animate(null));
 
 // --- Share: link and image ---
-$("share-btn").onclick = () => {
-  const open = $("share-pop").hidden;
-  $("share-pop").hidden = !open;
-  $("share-btn").ariaExpanded = String(open);
-  if (!open) return;
+$("share-pop").addEventListener("beforetoggle", (e) => {
+  if (e.newState !== "open") return;
   const linkable = !!location.hash; // built-in scenes (#engine) and saved models (#m/<id>)
   $("share-link").value = linkable ? location.href : "";
   $("copy").disabled = !linkable;
   $("share-note").textContent = linkable
-    ? sceneKey ? "A built-in scene: anyone can open it, no key needed." : "Includes generated scenes, so anyone can open it without a key."
-    : "This scene has no link: it wasn't saved. Use Image to share a picture instead.";
-  if (linkable) $("share-link").select();
-};
+    ? "Anyone with the link can open it. They don’t need an account or a key."
+    : "This model has no link because it wasn’t saved. Use Image to share a picture instead.";
+});
 $("copy").onclick = async () => {
   await navigator.clipboard.writeText($("share-link").value).then(
     () => ($("copy").textContent = "Copied"),
     () => $("share-link").select(), // clipboard blocked: leave it selected for Ctrl+C
   );
-  setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+  setTimeout(() => ($("copy").textContent = "Copy link"), 1500);
 };
+$("m-image").onclick = () => (popovers(), $("image-btn").click());
 $("image-btn").onclick = () => {
   // The 3D canvas is transparent (the page shows through), so paint the page color behind it.
   const shot = new Image();
@@ -252,41 +340,36 @@ function startQuiz() {
   const qs = makeQuiz(scene.parts);
   if (!qs.length) return status("This model has too few described parts for a quiz.", "err");
   step = -1;
-  renderTour();
+  markPart(null);
   quiz = { qs, i: 0, score: 0, answered: 0 };
-  $("explore").hidden = true;
-  $("quiz").hidden = false;
-  $("quiz-btn").ariaPressed = "true";
+  pane("quiz");
   renderQuestion();
 }
 function endQuiz() {
   quiz = null;
-  $("explore").hidden = false;
-  $("quiz").hidden = true;
-  $("quiz-btn").ariaPressed = "false";
+  pane("explore");
   viewer.focus((lastFocus = []));
 }
 function renderQuestion() {
   const { qs, i } = quiz;
   const q = qs[i];
-  const what = q.part.description.split(/(?<=\.)\s/)[0].replace(/\.$/, "");
-  $("q-count").textContent = `${i + 1} of ${qs.length}`;
-  $("q-bar").style.width = `${((i + 1) / qs.length) * 100}%`;
-  $("q-text").textContent = `Which part is this? It ${what[0].toLowerCase()}${what.slice(1)}.`;
+  $("q-count").textContent = `Question ${i + 1} of ${qs.length}`;
+  segments($("q-segs"), qs.length, i, "past");
+  $("q-text").textContent = questionText(q.part.description);
   $("q-opts").replaceChildren(
     ...q.options.map((p, k) => {
       const b = el("button");
       b.type = "button";
-      b.append(el("kbd", "ABCD"[k]), p.name);
+      b.append(el("kbd", "ABCD"[k]), p.name, icon("check"));
       b.onclick = () => answer(p);
       return el("li").appendChild(b).parentNode;
     }),
   );
   $("q-feedback").hidden = true;
   $("q-hint").disabled = false;
-  $("q-next").textContent = i + 1 < qs.length ? "Next →" : "Finish";
+  $("q-next").textContent = i + 1 < qs.length ? "Next question" : "Finish";
   $("q-next").disabled = true;
-  $("q-score").textContent = `Score ${quiz.score} / ${quiz.answered}`;
+  $("q-score").textContent = `${quiz.score} right so far`;
   viewer.focus((lastFocus = [q.part.id]));
 }
 function answer(p) {
@@ -300,12 +383,13 @@ function answer(p) {
     b.classList.toggle("right", q.options[k] === q.part);
   });
   $("q-feedback").className = right ? "" : "wrong";
-  $("q-feedback").textContent = right ? `Correct! ${q.part.description}` : `Not quite: it's the ${q.part.name}. ${q.part.description}`;
+  $("q-feedback").replaceChildren(el("b", right ? "Correct" : `Not quite, it’s: ${q.part.name}`), q.part.description);
   $("q-feedback").hidden = false;
   $("q-hint").disabled = true;
   $("q-next").disabled = false;
-  $("q-score").textContent = `Score ${quiz.score} / ${quiz.answered}`;
+  $("q-score").textContent = `${quiz.score} right so far`;
   $("q-next").focus();
+  $("q-feedback").scrollIntoView({ block: "nearest" });
 }
 $("q-hint").onclick = () => {
   const out = hintOut(quiz.qs[quiz.i]);
@@ -318,14 +402,13 @@ $("q-next").onclick = () => {
   endQuiz();
 };
 $("q-exit").onclick = endQuiz;
-$("quiz-btn").onclick = () => (quiz ? endQuiz() : startQuiz());
+$("quiz-btn").onclick = startQuiz;
 
 // --- Theme and reduced motion (saved in this browser; "auto" follows the device) ---
 const darkQuery = matchMedia("(prefers-color-scheme: light)");
 function applyTheme(t = localStorage.getItem("shik.theme") ?? "auto") {
   const light = t === "auto" ? darkQuery.matches : t === "light";
   document.documentElement.dataset.theme = light ? "light" : "dark";
-  $("theme-btn").textContent = light ? "☀" : "☾";
   document.querySelector(`#theme-seg input[value="${t}"]`).checked = true;
 }
 const setTheme = (t) => (localStorage.setItem("shik.theme", t), applyTheme(t));
@@ -347,11 +430,16 @@ motionQuery.onchange = applyMotion;
 $("reduce").onchange = (e) => (localStorage.setItem("shik.reduce", e.target.checked ? "1" : "0"), applyMotion());
 applyMotion();
 
-$("help-link").onclick = (e) => (e.preventDefault(), $("help").showModal());
+document.querySelectorAll("[data-help]").forEach((b) => (b.onclick = (e) => (e.preventDefault(), $("help").showModal())));
+document.querySelectorAll("[data-goto]").forEach((a) => (a.onclick = (e) => {
+  e.preventDefault(); // the hash is for scenes, so scroll without it
+  popovers();
+  $(a.dataset.goto).scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+}));
 
 // --- Keyboard shortcuts (press ? for the list) ---
 addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open], :popover-open")) return;
   if (e.target.matches?.("input:not([type=range]), textarea, select")) {
     if (e.key === "Escape") e.target.blur();
     return;
@@ -369,13 +457,13 @@ addEventListener("keydown", (e) => {
   const act = {
     ArrowRight: () => step >= 0 && $("next").click(),
     ArrowLeft: () => step > 0 && $("prev").click(),
-    Escape: () => (step >= 0 ? goStep(-1) : ($("share-pop").hidden = true)),
+    Escape: () => (step >= 0 ? goStep(-1) : select(null)),
     " ": () => $("play").click(),
     e: () => animate(+$("explode").value > 0.5 ? 0 : 1),
     t: () => scene.tour.length && goStep(0),
     q: () => quiz || startQuiz(),
     "/": () => (quiz || $("psearch").focus()),
-    m: () => !$("mode").hidden && document.querySelector(`#mode [data-mode="${mode === "simple" ? "realistic" : "simple"}"]`).click(),
+    m: () => !$("mode").hidden && otherMode(),
   }[k];
   if (!act || (k === " " && e.target.matches("button, a"))) return; // Space on a focused button presses it
   e.preventDefault();
@@ -387,18 +475,35 @@ const KEY = "shik.apiKey";
 const MODEL = "shik.model";
 const SKETCHFAB = "shik.sketchfab";
 
+// Messages at the top of the screen. Errors stay until dismissed; the rest clear themselves.
+let statusTimer;
 function status(msg, kind = "") {
+  clearTimeout(statusTimer);
+  const box = $("toast").firstElementChild;
+  box.className = kind;
+  box.querySelector("use").setAttribute("href", kind === "err" ? "#i-alert" : "#i-check");
   $("status").textContent = msg;
-  $("status").className = kind;
+  box.hidden = !msg.trim();
+  if (!kind) statusTimer = setTimeout(status, 8000, "");
+}
+$("toast-x").onclick = () => status("");
+
+// The building screen: each step gets a check mark once the next one starts.
+function buildStep(doing, done = doing) {
+  const last = $("build-steps").lastElementChild;
+  if (last) (last.className = "tick"), (last.textContent = last.dataset.done);
+  const li = el("li", doing);
+  li.dataset.done = done;
+  $("build-steps").append(li);
 }
 
 async function openSettings() {
   [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
-  $("save").textContent = $("topic").value.trim() || photo ? "Save & build" : "Save";
+  $("save").textContent = $("topic").value.trim() || photo ? "Save key and build" : "Save key";
   $("settings").showModal();
 }
-$("settings-btn").onclick = openSettings;
+$("settings-btn").onclick = () => (popovers(), openSettings());
 $("cancel").onclick = () => $("settings").close();
 $("free").onclick = () => {
   $("settings").close();
@@ -411,7 +516,8 @@ $("reveal").onclick = () => {
 };
 $("settings").onclose = () => ($("key").type = "password");
 $("save").onclick = async () => {
-  const build = $("key").value.trim() && $("save").textContent !== "Save";
+  popovers();
+  const build = $("key").value.trim() && $("save").textContent !== "Save key";
   localStorage.setItem(MODEL, $("model").value);
   try {
     await Promise.all([setSecret(SKETCHFAB, $("sftoken").value.trim()), setSecret(KEY, $("key").value.trim())]);
@@ -459,31 +565,38 @@ $("gen").onsubmit = async (e) => {
   const apiKey = await getSecret(KEY).catch(() => null);
   if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
   busy = $("go").disabled = true;
-  status(photo ? "Reading your photo…" : `Building "${topic}"… this takes 30–90 seconds`, "busy");
+  $("go").textContent = "Building";
+  status("");
+  const from = document.body.dataset.view; // where to go back to if it fails
+  view("building");
+  $("build-title").textContent = buildingTitle(topic);
+  $("build-title").focus();
+  $("build-steps").replaceChildren();
   try {
     const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
     const ai = await import("./ai.js"); // SDK loads only when needed
     ai.spend.usd = 0;
     const image = photo;
     if (image) {
+      buildStep("Reading your photo", "Read your photo");
       const seen = await ai.topicFromPhoto(image, { apiKey, hint: topic });
       if (!seen) throw new Error("Couldn't tell what this photo shows. Try a clearer photo, or type the topic.");
       topic = seen;
-      status(`Building "${topic}" from your photo… this takes 30–90 seconds`, "busy");
+      $("build-title").textContent = buildingTitle(topic);
     }
     const sketchfabToken = await getSecret(SKETCHFAB).catch(() => null);
     let real = null;
     if (sketchfabToken) {
       const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
-      real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: (s) => status(s, "busy") });
-      if (!real) status("No good real model found, so building a simple diagram instead…", "busy");
+      real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: buildStep });
     }
+    if (!real) buildStep(sketchfabToken ? "No close match, so building a diagram" : "Building and naming the parts");
     const data = real ? real.scene : await ai.generateScene(topic, { apiKey, model, image });
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
     show(data, null, real);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
-    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token in API key settings to get real 3D models instead of diagrams.";
+    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
     const rec = { title: scene.title, data: scene, ...real?.saved };
     if (!real) (genRec = { rec }), ($("detail").hidden = false); // realistic detail is a second, paid step: only on request
     if (hasBackend && !(await signedIn())) note = "Sign in to save this model and get a share link.";
@@ -500,9 +613,12 @@ $("gen").onsubmit = async (e) => {
     status(`${costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
+    if (document.body.dataset.view === "building") from === "landing" ? openLanding() : view(from);
+    if (from === "app" && scene) $("models-label").textContent = sceneKey ? document.querySelector(`#examples [data-scene="${sceneKey}"]`).textContent.trim() : scene.title;
     status(err.message, "err");
   } finally {
     busy = $("go").disabled = false;
+    $("go").textContent = "Build in 3D";
   }
 };
 
@@ -551,20 +667,21 @@ $("detail").onclick = async () => {
 
 $("examples").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
-  if (b && !busy) location.hash = b.dataset.scene;
+  if (b && !busy) popovers(), (location.hash = b.dataset.scene);
 };
 
-// The user's saved models (on our server, see saved.js): a chip to reopen each one, × to delete it.
+// The user's saved models (on our server, see saved.js): listed in the models menu, each with a delete button.
 async function renderSaved() {
   if (!hasBackend) return;
   const list = await listModels().catch((e) => (console.error(e), [])); // server down: just show nothing
+  $("saved-box").hidden = !list.length;
   $("saved").replaceChildren(
-    ...(list.length ? ["Saved:"] : []),
     ...list.map(({ id, title }) => {
       const open = el("button", title);
       open.type = "button";
-      open.onclick = () => openSaved(id);
-      const del = el("button", "×", "del");
+      open.onclick = () => (popovers(), openSaved(id));
+      const del = el("button");
+      del.append(icon("trash"));
       Object.assign(del, { type: "button", title: `Delete "${title}"` });
       del.setAttribute("aria-label", `Delete saved model ${title}`);
       del.onclick = async () => {
@@ -572,7 +689,7 @@ async function renderSaved() {
         await deleteModel(id).catch((e) => status(`Couldn't delete it (${e.message})`, "err"));
         renderSaved();
       };
-      return el("span", "", "chip").appendChild(open).parentNode.appendChild(del).parentNode;
+      return el("li").appendChild(open).parentNode.appendChild(del).parentNode;
     }),
   );
 }
@@ -600,14 +717,12 @@ async function openSaved(id) {
 // --- Accounts (sign in with Google or GitHub; see saved.js and worker/auth.js) ---
 function showAuth(kind) {
   const up = kind === "signup";
-  $("auth-eyebrow").textContent = up ? "Create your account" : "Welcome back";
   $("auth-title").textContent = up ? "Sign up for SHIK" : "Sign in to SHIK";
-  const other = el("a", up ? "Sign in" : "Create an account");
-  other.href = up ? "#signin" : "#signup";
-  $("auth-switch").replaceChildren(up ? "Already have an account? " : "New to SHIK? ", other);
+  $("auth-switch").textContent = up ? "Have an account? Sign in" : "New here? Create an account";
+  $("auth-switch").href = up ? "#signin" : "#signup";
   document.querySelectorAll(".providers button span").forEach((s) => (s.textContent = `${up ? "Sign up" : "Continue"} with ${s.parentNode.dataset.provider === "google" ? "Google" : "GitHub"}`));
-  $("app").hidden = $("landing").hidden = true;
-  $("auth").hidden = false;
+  shown++; // a model still loading must not replace this page
+  view("auth");
   $("auth").querySelector(".providers button:not([hidden])")?.focus();
 }
 let returnTo = ""; // the scene to go back to after signing in
@@ -618,21 +733,18 @@ document.querySelector(".providers").onclick = (e) => {
 async function renderAccount() {
   if (!hasBackend) return;
   const user = await me().catch(() => null);
-  $("signin-btn").hidden = !!user;
+  $("signin-btn").hidden = $("m-signin").hidden = !!user;
   $("account-btn").hidden = !user;
-  $("account-pop").hidden = true;
   if (!user) return;
   $("account-name").textContent = user.name;
   $("avatar").hidden = !user.avatar;
+  $("initial").hidden = !!user.avatar;
+  $("initial").textContent = (user.name || "A")[0].toUpperCase();
   if (user.avatar) $("avatar").src = user.avatar;
   $("account-via").textContent = `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
 }
-$("account-btn").onclick = () => {
-  const open = $("account-pop").hidden;
-  $("account-pop").hidden = !open;
-  $("account-btn").ariaExpanded = String(open);
-};
 $("signout").onclick = async () => {
+  popovers();
   await signOut();
   status("Signed out.");
   renderAccount();
@@ -649,9 +761,25 @@ function fromHash() {
   stopAnim();
   markChip(null);
   if ((key === "signin" || key === "signup") && hasBackend) return showAuth(key);
-  // No scene in the link: the landing page.
-  $("app").hidden = $("auth").hidden = true;
-  $("landing").hidden = false;
+  openLanding(); // no scene in the link
+}
+
+// The landing page: a still of the engine right away, then the live model over it.
+async function openLanding() {
+  const n = ++shown;
+  lastFocus = [];
+  $("hero-view").classList.remove("live");
+  view("landing");
+  $("landing").scrollTop = 0;
+  setExplode(0.8);
+  try {
+    const real = await loadModel("engine");
+    if (n !== shown || document.body.dataset.view !== "landing") return;
+    viewer.load(real.scene, real.builders);
+    $("hero-view").classList.add("live");
+  } catch (e) {
+    console.error(e); // the still stays up
+  }
 }
 // Remember the scene on screen, so signing in comes back to it.
 addEventListener("hashchange", (e) => {
