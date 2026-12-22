@@ -76,6 +76,12 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   function setExplode(t) {
     explodeT = t;
     for (const n of nodes) n.position.copy(n.userData.base).addScaledVector(n.userData.dir, t);
+    // Parts don't fly out evenly, so without this the whole model slides sideways as it opens.
+    if (!nodes.length) return;
+    group.position.set(0, 0, 0);
+    group.updateMatrixWorld(true);
+    boxOf(nodes).getCenter(group.position).negate();
+    group.updateMatrixWorld(true);
   }
 
   const boxOf = (objs) => objs.reduce((b, o) => b.expandByObject(o), new THREE.Box3());
