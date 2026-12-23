@@ -43,7 +43,14 @@ export const SMALL = "claude-haiku-5-5";
 
 // $ per million tokens: [input, output, cache read]. Cache writes cost 1.25x input.
 // shortcut: a refusal fallback may bill another model's price, so the total is approximate.
-const PRICE = { "claude-opus-5-5": [4, 20, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] };
+const PRICE = {
+  "claude-fable-5-2": [8, 40, 0.2],
+  "claude-opus-5-6": [4, 20, 0.2],
+  "claude-opus-5-5": [4, 20, 0.2],
+  "claude-sonnet-5-6": [2, 10, 0.1],
+  "claude-sonnet-5-5": [2, 10, 0.1],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01],
+};
 export const spend = { usd: 0 }; // running total of what this page's calls cost; callers reset it
 export function cost(model, u) {
   const [i, o, r] = PRICE[model] ?? PRICE["claude-opus-5-5"];
@@ -71,10 +78,12 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
     if (e instanceof Anthropic.RateLimitError) throw new Error("Rate limited by Anthropic. Wait a moment and retry.");
     if (e instanceof Anthropic.APIConnectionError) throw new Error("Couldn't reach Anthropic. Check your connection.");
     if (e instanceof Anthropic.APIError) throw new Error(e.error?.error?.message || e.message);
+    if (e instanceof Anthropic.AnthropicError) throw new Error("Claude's answer came back incomplete. Try again, or try a simpler topic."); // the SDK couldn't parse the JSON
     throw e;
   }
   spend.usd += cost(res.model ?? model, res.usage);
   if (res.stop_reason === "refusal") throw new Error("Claude declined this topic. Try rephrasing.");
+  if (res.stop_reason === "schema_enforcement_failed") throw new Error("Claude's answer came back broken. Try again."); // 5.6 models
   if (res.stop_reason === "max_tokens" || !res.parsed_output) throw new Error("The model ran out of room. Try a simpler topic.");
   return res.parsed_output;
 }
