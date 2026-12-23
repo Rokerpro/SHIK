@@ -21,7 +21,7 @@ npm test
 - **Build any topic:** type it, or photograph a textbook diagram or object, and Claude builds the scene with your Anthropic API key.
 - **Simple and Realistic modes:** Realistic shows four of the built-in scenes as labeled real 3D models; the laptop is hand-built. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
 - **Quiz mode:** questions are made from the scene's parts, with no API call.
-- **Saved models:** sign in with Google or GitHub to keep the models you build on any device. Anyone with a model's share link can open it; only its owner can delete it.
+- **Saved models:** sign in with GitHub to keep the models you build on any device. Anyone with a model's share link can open it; only its owner can delete it.
 - **PNG export, light and dark themes, a phone layout and keyboard shortcuts** (press `?`).
 - **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted in your browser (`src/vault.js`). Code running inside the page could still use them, since the page has to decrypt them to call the APIs.
 - **No generated code:** Claude returns scene data that is checked before rendering, so nothing it writes runs in the page.
@@ -64,7 +64,7 @@ npm run dev:api                                  # local API on :8787 (run dev w
 
 ### Accounts (Google / GitHub sign-in)
 
-Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
+Saving needs an account. The live site offers GitHub sign-in only; Google works too if you set it up. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
 
 - **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `<your-worker-url>`. Callback: `<your-worker-url>/auth/github/callback`.
 - **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `<your-worker-url>/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
