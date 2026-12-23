@@ -12,19 +12,17 @@ npm run dev     # http://localhost:5173
 npm test
 ```
 
-## Phases
+## Features
 
-- [x] **1. 3D viewer + demo:** a hand-built laptop you can rotate, explode with a slider, click for part info, and take a guided tour. No key needed.
-- [x] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
-- [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
-- [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on Cloudflare (`npm run deploy:cf`).
-- [x] **4. Realistic mode:** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
-- [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
-- [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
-- [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic with no real model that shows its insides (an outer shell alone is rejected) is built as a diagram and gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
-- [x] **Saved models (backend):** every model you build is saved on the SHIK server (`worker/`: a Cloudflare Worker + Workers KV) to your account (sign in with Google or GitHub), so they follow you to any device. Each model gets a share link (`#m/<id>`) anyone can open; only its owner can delete. Saved real models reopen without calling Claude or Sketchfab.
-- [x] **Redesign (Penpot, "SHIK redesign" page):** a navy light theme and a near-black dark one, in Funnel Display and Funnel Sans, where orange only marks the part you are looking at. A landing page with a live exploded engine and renders of the five models (`public/thumbs/`), a models menu, a building screen, a bottom-sheet layout on phones, part search, labels on focused parts, auto-explode, share link + PNG export, quiz mode (questions built from the parts, no API call), keyboard shortcuts (press `?`), visible focus, theme and reduce-motion preferences.
-- [x] **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted (`src/vault.js`), under a non-extractable device key kept in IndexedDB. Copies of localStorage, disk dumps and devtools show only ciphertext. Code running inside the page could still use the key, since the page has to decrypt it to call the API.
+- **Five built-in scenes:** laptop, car engine, human heart, quadcopter drone and bicycle. They're free and need no key.
+- **Explore the parts:** rotate the model, pull it apart with a slider, search for or click a part to read about it, or take the guided tour.
+- **Build any topic:** type it, or photograph a textbook diagram or object, and Claude builds the scene with your Anthropic API key.
+- **Simple and Realistic modes:** Realistic shows four of the built-in scenes as labeled real 3D models; the laptop is hand-built. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
+- **Quiz mode:** questions are made from the scene's parts, with no API call.
+- **Saved models:** sign in with Google or GitHub to keep the models you build on any device. Anyone with a model's share link can open it; only its owner can delete it.
+- **PNG export, light and dark themes, a phone layout and keyboard shortcuts** (press `?`).
+- **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted in your browser (`src/vault.js`). Code running inside the page could still use them, since the page has to decrypt them to call the APIs.
+- **No generated code:** Claude returns scene data that is checked before rendering, so nothing it writes runs in the page.
 
 ## How it works
 

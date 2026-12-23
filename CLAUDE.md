@@ -1,6 +1,6 @@
 # SHIK
 
-3D "see how things work" explainer: static Vite + Three.js site, bring-your-own Anthropic API key (stored only in the browser). Built in phases; see README.md.
+3D "see how things work" explainer: static Vite + Three.js site, bring-your-own Anthropic API key (stored only in the browser). See README.md.
 
 ## Git workflow
 
