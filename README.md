@@ -18,7 +18,7 @@ npm test
 - [x] **2. Bring your own key + generate:** paste an Anthropic API key (stored only in your browser) and type any topic to get a generated 3D scene.
 - [x] **Built-in scenes (free, no key):** laptop, car engine, human heart, quadcopter drone, bicycle. Hand-written with Claude Code; shareable links like `#engine`.
 - [x] **3. Polish + deploy:** mobile layout, active scene chip, WebGL fallback, live on Cloudflare (`npm run deploy:cf`).
-- [x] **4. Realistic mode (option B):** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
+- [x] **4. Realistic mode:** a Simple / Realistic toggle. Realistic swaps each part for a detailed hand-built model (curved shapes, metal and rubber materials, studio lighting, shadows).
 - [x] **Real models for built-in scenes:** in Realistic mode the heart, engine, drone and bicycle use real artist-made or scan-based 3D models, hand-labeled into parts with a guided tour. The laptop keeps its hand-built model (no free model with internals exists).
 - [x] **5. Photo input:** tap 📷, snap a textbook diagram (or any object) and get it in 3D. Claude names what it shows, then builds it, following the diagram's labels.
 - [x] **6. AI-generated realistic scenes:** in Realistic mode, a typed or photographed topic with no real model that shows its insides (an outer shell alone is rejected) is built as a diagram and gets a second pass: Claude describes each part as detailed shapes (curved lathe profiles, pipes, springs, ellipsoids) with real materials. It is checked data, never code, so nothing Claude writes runs in the page, and the parts, explode slider and tour keep working.
