@@ -1,4 +1,4 @@
-// Phase 6: realistic detail for generated scenes. Claude describes each part as a few detailed shapes with
+// Realistic detail for generated scenes. Claude describes each part as a few detailed shapes with
 // real materials (data, never code). This checks that data; realistic/generated.js builds the meshes.
 
 export const KINDS = ["box", "cylinder", "sphere", "torus", "lathe", "pipe", "coil"];

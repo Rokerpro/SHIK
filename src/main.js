@@ -137,7 +137,7 @@ function renderTour() {
 // Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
 // A real model (from the library) has its own meshes and no simple version.
 let modelBuilders = null;
-let genBuilders = null; // Claude's realistic detail for a generated scene (phase 6)
+let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
@@ -470,7 +470,7 @@ addEventListener("keydown", (e) => {
   act();
 });
 
-// --- Bring your own key + generate (phase 2) ---
+// --- Bring your own key + generate ---
 const KEY = "shik.apiKey";
 const MODEL = "shik.model";
 const SKETCHFAB = "shik.sketchfab";
@@ -554,7 +554,7 @@ $("forget").onclick = () => {
 };
 
 let busy = false;
-// Phase 5: a photo (e.g. a textbook diagram), shrunk in the browser so it uploads fast and fits the API's limits.
+// A photo (e.g. a textbook diagram), shrunk in the browser so it uploads fast and fits the API's limits.
 let photo = null; // { type: "image", source } block for Claude
 $("photo").onchange = async () => {
   const file = $("photo").files[0];
@@ -649,7 +649,7 @@ $("gen").onsubmit = async (e) => {
 
 const costNote = (usd) => `Cost about ${usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`} on your key.`;
 
-// Phase 6 on request: Claude swaps each simple shape of the diagram on screen for realistic detail.
+// On request, Claude swaps each simple shape of the diagram on screen for realistic detail.
 $("detail").onclick = async () => {
   if (busy || !genRec) return;
   const apiKey = await getSecret(KEY).catch(() => null);

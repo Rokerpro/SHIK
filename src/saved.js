@@ -1,5 +1,5 @@
 // The user's generated models, stored by our backend (worker/) so they follow the user across devices
-// and each one has a share link. A record: { title, data } for a diagram, plus detail (phase 6 shapes)
+// and each one has a share link. A record: { title, data } for a diagram, plus detail (realistic shapes)
 // or { glb, plan, credit } for a library model. Saving needs an account: sign in with Google or GitHub.
 import { getSecret, setSecret } from "./vault.js";
 

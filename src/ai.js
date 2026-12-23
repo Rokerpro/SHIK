@@ -100,7 +100,7 @@ export async function topicFromPhoto(image, { apiKey, hint = "" }) {
   return topic.trim();
 }
 
-// --- Phase 6: realistic detail for a generated scene ---
+// --- Realistic detail for a generated scene ---
 const Shape = z.object({ kind: z.enum(KINDS), size: V, points: z.array(V), position: V, rotation: V, material: z.enum(MATERIALS), color: z.string(), opacity: z.number() });
 const Detail = z.object({ parts: z.array(z.object({ id: z.string(), shapes: z.array(Shape) })) });
 
