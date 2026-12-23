@@ -1,8 +1,10 @@
 # SHIK
 
-**Live: https://shik.roneshmhr123.workers.dev**
+**Live:** <https://shik.roneshmhr123.workers.dev>
 
 See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Five built-in scenes are free; type any other topic to generate one with your own Claude API key.
+
+![The car engine scene in SHIK, pulled apart in 3D, with its list of parts, tour and quiz buttons](docs/screenshot.png)
 
 ## Run
 
@@ -54,8 +56,8 @@ The old address, https://rokerpro.github.io/SHIK/, only redirects here (a static
 
 ```bash
 npx wrangler login
-npx wrangler deploy -c worker/wrangler.toml     # prints https://shik.<you>.workers.dev
-echo "VITE_API=https://shik.<you>.workers.dev" > .env.production
+npx wrangler deploy -c worker/wrangler.toml     # prints your Worker URL, including https://
+echo "VITE_API=<your-worker-url>" > .env.production
 npm run deploy:cf                               # rebuild and deploy with saving on
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
@@ -64,8 +66,8 @@ npm run dev:api                                  # local API on :8787 (run dev w
 
 Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
 
-- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `https://shik.<you>.workers.dev`. Callback: `https://shik.<you>.workers.dev/auth/github/callback`.
-- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `https://shik.<you>.workers.dev/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
+- **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `<your-worker-url>`. Callback: `<your-worker-url>/auth/github/callback`.
+- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `<your-worker-url>/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID -c worker/wrangler.toml       # and GITHUB_CLIENT_SECRET
