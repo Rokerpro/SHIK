@@ -62,19 +62,17 @@ npm run deploy:cf                               # rebuild and deploy with saving
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
 
-### Accounts (Google / GitHub sign-in)
+### Accounts (GitHub sign-in)
 
-Saving needs an account. The live site offers GitHub sign-in only; Google works too if you set it up. The Worker runs the OAuth flow (`worker/auth.js`), so the client secrets live only in the Worker. Register one or both apps, with the callback URL pointing at the Worker:
+Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secret lives only in the Worker. Register a GitHub OAuth app, with the callback URL pointing at the Worker:
 
 - **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `<your-worker-url>`. Callback: `<your-worker-url>/auth/github/callback`.
-- **Google:** console.cloud.google.com → APIs & Services → Credentials → Create OAuth client ID (Web application). Authorized redirect URI: `<your-worker-url>/auth/google/callback`. Set up the consent screen with the `openid` and `profile` scopes.
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID -c worker/wrangler.toml       # and GITHUB_CLIENT_SECRET
-npx wrangler secret put GOOGLE_CLIENT_ID -c worker/wrangler.toml       # and GOOGLE_CLIENT_SECRET
 npx wrangler deploy -c worker/wrangler.toml
 ```
 
-A provider shows on the sign-in page only once both of its secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.
+GitHub shows on the sign-in page only once both secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.
 
 Limits: 100 models per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per IP. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 3) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`.
