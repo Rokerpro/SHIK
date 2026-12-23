@@ -2,6 +2,8 @@
 
 **Live:** <https://shik.roneshmhr123.workers.dev>
 
+**No login needed:** open the demo and pick any of the five built-in scenes. Signing in with GitHub is only for saving models you build, and building your own topic needs an Anthropic API key.
+
 See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Five built-in scenes are free; type any other topic to generate one with your own Claude API key.
 
 ![The car engine scene in SHIK, pulled apart in 3D, with its list of parts, tour and quiz buttons](docs/screenshot.png)
