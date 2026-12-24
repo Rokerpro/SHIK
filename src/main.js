@@ -516,7 +516,7 @@ function buildStep(doing, done = doing) {
 
 async function openSettings() {
   [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
-  $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+  $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-6";
   $("save").textContent = $("topic").value.trim() || photo ? "Save key and build" : "Save key";
   $("settings").showModal();
 }
@@ -590,7 +590,7 @@ $("gen").onsubmit = async (e) => {
   $("build-title").focus();
   $("build-steps").replaceChildren();
   try {
-    const model = localStorage.getItem(MODEL) ?? "claude-opus-5-5";
+    const model = localStorage.getItem(MODEL) ?? "claude-opus-5-6";
     const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]); // SDK loads only when needed
     ai.spend.usd = 0;
     const image = photo;
@@ -661,7 +661,7 @@ $("detail").onclick = async () => {
   try {
     const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
     ai.spend.usd = 0;
-    g.rec.detail = await ai.generateDetail(g.rec.data, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-5" });
+    g.rec.detail = await ai.generateDetail(g.rec.data, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-6" });
     let note = "";
     if (n === shown) {
       genBuilders = buildDetail(g.rec.detail);
