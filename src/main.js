@@ -657,7 +657,7 @@ $("detail").onclick = async () => {
   const g = genRec;
   const n = shown;
   busy = $("go").disabled = $("detail").disabled = true;
-  status("Adding realistic detail… about a minute", "busy");
+  status("Adding realistic detail… this can take a few minutes", "busy");
   try {
     const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
     ai.spend.usd = 0;
