@@ -10,8 +10,6 @@ See how things work, in 3D. Explore an explodable 3D model with clickable, label
 
 *A real build of a graphics card, start to finish. The wait took about 3.5 minutes and is shown at 16x speed.*
 
-![The car engine scene in SHIK, pulled apart in 3D, with its list of parts, tour and quiz buttons](docs/screenshot.png)
-
 ## Run
 
 ```bash
