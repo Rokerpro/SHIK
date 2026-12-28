@@ -6,9 +6,9 @@
 
 See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Five built-in scenes are free; type any other topic to generate one with your own Claude API key.
 
-![Typing "a jet engine" into SHIK, then the finished 3D model being pulled apart, a part being picked and the guided tour starting](docs/demo.webp)
+![Typing "gpu" into SHIK, the build running at 16x speed, then the finished 3D graphics card being pulled apart, turned and explained in the guided tour](docs/demo.webp)
 
-*Building a jet engine. Claude Opus 5.6 wrote the model ahead of time from SHIK's own prompts, and the recording replays it, so the wait is shorter than the usual 30 to 90 seconds.*
+*A real build of a graphics card, start to finish. The wait took about 3.5 minutes and is shown at 16x speed.*
 
 ![The car engine scene in SHIK, pulled apart in 3D, with its list of parts, tour and quiz buttons](docs/screenshot.png)
 
