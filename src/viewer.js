@@ -21,10 +21,12 @@ function geometry({ shape, size: { x, y, z } }) {
 }
 
 // Simple mode: one primitive per part, with faint outlines like a diagram.
-function simpleMesh(p, realistic) {
+function simpleMesh(p, realistic, spins) {
   const mat = new THREE.MeshStandardMaterial({ color: p.color, opacity: p.opacity, roughness: 0.55, metalness: 0.15 });
   const m = new THREE.Mesh(geometry(p), mat);
   if (!realistic) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 })));
+  // A plain cylinder looks the same at every angle, so a stripe shows that it's turning.
+  if (spins && p.shape === "cylinder") m.add(new THREE.Mesh(new THREE.BoxGeometry(p.size.x * 1.02, p.size.y * 1.02, p.size.x * 0.1), new THREE.MeshStandardMaterial({ color: 0xf4f4f5 })));
   return m;
 }
 
@@ -68,19 +70,38 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   let group = new THREE.Group();
   let nodes = [];
   let explodeT = 0;
+  let moves = null; // part id -> (crank angle) => { at, turn }, for scenes that can run
+  let angle = 0;
+  let running = false;
   let useComposer = false;
   let footer = 0; // pixels the controls bar covers at the bottom
   let fly = null; // camera animation target: { pos, look }
   controls.addEventListener("start", () => (fly = null)); // user takes over
 
+  const turned = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  function pose() {
+    for (const n of nodes) {
+      const { part, base, dir, rest } = n.userData;
+      const { at = [0, 0, 0], turn = [0, 0, 0] } = moves?.[part.id]?.(angle) ?? {};
+      n.position.copy(base).addScaledVector(dir, explodeT);
+      n.position.set(n.position.x + at[0], n.position.y + at[1], n.position.z + at[2]);
+      n.quaternion.copy(rest).premultiply(turned.setFromEuler(euler.set(...turn)));
+    }
+  }
+
   function setExplode(t) {
     explodeT = t;
-    for (const n of nodes) n.position.copy(n.userData.base).addScaledVector(n.userData.dir, t);
+    const a = angle;
+    angle = 0; // center the resting model, so dragging the slider while it runs doesn't make it jitter
+    pose();
+    angle = a;
     // Parts don't fly out evenly, so without this the whole model slides sideways as it opens.
     if (!nodes.length) return;
     group.position.set(0, 0, 0);
     group.updateMatrixWorld(true);
     boxOf(nodes).getCenter(group.position).negate();
+    pose();
     group.updateMatrixWorld(true);
   }
 
@@ -123,16 +144,19 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
 
   // builders: null = simple mode; an object = realistic mode, mapping part id -> (part) => Object3D
   // built in the part's local frame (same axes as its primitive, before the part's rotation).
-  function load(data, builders = null, { keepView = false } = {}) {
+  function load(data, builders = null, { keepView = false, motion = null } = {}) {
     const realistic = !!builders;
+    moves = motion;
+    angle = 0;
+    running = false;
     scene.remove(group);
     group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     group = new THREE.Group();
     nodes = data.parts.map((p) => {
       const node = new THREE.Group();
-      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic));
+      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic, !!moves?.[p.id]?.(1).turn));
       node.rotation.set(p.rotation.x * DEG, p.rotation.y * DEG, p.rotation.z * DEG);
-      node.userData = { part: p, base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
+      node.userData = { part: p, rest: node.quaternion.clone(), base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
       node.traverse((o) => {
         if (!o.isMesh) return;
         o.material = o.material.clone(); // builders may share materials; focus() edits them per part
@@ -231,8 +255,12 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
 
   let still = false; // reduced motion: camera moves jump instead of gliding
   const draw = () => (useComposer ? composer.render() : renderer.render(scene, camera));
-  renderer.setAnimationLoop(() => {
+  let last = 0;
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min(now - last, 100); // a background tab pauses instead of jumping
+    last = now;
     if (!canvas.clientWidth) return; // hidden
+    if (running) (angle += (dt / 3000) * 2 * Math.PI), pose(); // one crank turn in 3 s
     if (fly) {
       camera.position.lerp(fly.pos, still ? 1 : 0.08);
       controls.target.lerp(fly.look, still ? 1 : 0.08);
@@ -266,5 +294,8 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     return canvas.toDataURL(type);
   }
 
-  return { load, setExplode, focus, anchor, snapshot, setEmbedded, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
+  const setRunning = (on) => (running = on);
+  const advance = (by) => ((angle += by), pose());
+
+  return { load, setExplode, setRunning, advance, focus, anchor, snapshot, setEmbedded, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
 }

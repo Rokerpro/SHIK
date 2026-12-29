@@ -4,7 +4,6 @@ import { THREE, PI, M, paint, plastic, see, mesh, group, rbox, cyl, ring, around
 
 const X = [-16.5, -5.5, 5.5, 16.5]; // cylinder centers along x (world)
 const UP = [1, -1, -1, 1]; // pistons 1 & 4 at the top, 2 & 3 at the bottom
-const THROW = 3; // crank pin offset from the crankshaft axis
 
 function block() {
   const s = new THREE.Shape();
@@ -42,7 +41,6 @@ function crankshaft() {
   X.forEach((x, i) => {
     const s = UP[i];
     const y = -x;
-    parts.push(mesh(cyl(1.4, 2.6, 32), M.steel, [THROW * s, y, 0])); // crank pin
     for (const dy of [-1.85, 1.85]) {
       parts.push(mesh(rbox(5.6, 1.1, 3.8, 0.4), M.forged, [1.3 * s, y + dy, 0])); // web
       parts.push(mesh(new THREE.CylinderGeometry(4.6, 4.6, 1.1, 32, 1, false, s > 0 ? PI : 0, PI), M.forged, [0, y + dy, 0])); // counterweight
@@ -50,6 +48,8 @@ function crankshaft() {
   });
   return group(parts);
 }
+
+const crankPin = () => mesh(cyl(1.4, 2.6, 32), M.steel);
 
 const flywheel = () =>
   group(
@@ -174,6 +174,7 @@ export const ENGINE_REAL = {
   ...each("piston", 4, piston),
   ...each("rod", 4, rod),
   crankshaft,
+  ...each("crank-pin", 4, crankPin),
   flywheel,
   "oil-pan": oilPan,
   head,

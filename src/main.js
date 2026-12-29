@@ -6,6 +6,7 @@ import { questionText, buildingTitle } from "./text.js";
 import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
+import { ENGINE_MOTION } from "./scenes/engine.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
 import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
@@ -140,6 +141,8 @@ let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
+const MOTION = { engine: ENGINE_MOTION }; // built-in scenes whose Simple model can run
+const motion = () => (mode === "simple" ? MOTION[sceneKey] : null);
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
 function reload() {
   viewer.load(scene, builders(), { keepView: true });
@@ -200,7 +203,9 @@ function show(data, key = null, real = null) {
   $("psearch").value = "";
   $("psearch").placeholder = `Search ${scene.parts.length} parts`;
   filterParts();
-  viewer.load(scene, builders());
+  viewer.load(scene, builders(), { motion: motion() });
+  setRunning(false);
+  $("run").hidden = !MOTION[key];
   goStep(-1);
 }
 
@@ -301,6 +306,17 @@ function animate(to) {
 }
 $("explode").addEventListener("input", stopAnim);
 $("play").onclick = () => (anim && $("play").ariaPressed === "true" ? stopAnim() : animate(null));
+
+// --- Run: the parts move the way they do in the real thing ---
+function setRunning(on) {
+  viewer.setRunning(on);
+  $("run").ariaPressed = String(on);
+}
+$("run").onclick = () => {
+  if (mode !== "simple") otherMode(), status("Switched to Simple: the realistic model can't run yet."); // its parts are different
+  if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press turns the crank a little
+  setRunning($("run").ariaPressed !== "true");
+};
 
 // --- Share: link and image ---
 $("share-pop").addEventListener("beforetoggle", (e) => {
@@ -425,6 +441,7 @@ function applyMotion() {
   viewer.setReducedMotion(reduce);
   document.body.classList.toggle("reduce", reduce);
   if (reduce && anim) stopAnim();
+  if (reduce) setRunning(false);
 }
 motionQuery.onchange = applyMotion;
 $("reduce").onchange = (e) => (localStorage.setItem("shik.reduce", e.target.checked ? "1" : "0"), applyMotion());
@@ -459,6 +476,7 @@ addEventListener("keydown", (e) => {
     ArrowLeft: () => step > 0 && $("prev").click(),
     Escape: () => (step >= 0 ? goStep(-1) : select(null)),
     " ": () => $("play").click(),
+    r: () => !$("run").hidden && $("run").click(),
     e: () => animate(+$("explode").value > 0.5 ? 0 : 1),
     t: () => scene.tour.length && goStep(0),
     q: () => quiz || startQuiz(),

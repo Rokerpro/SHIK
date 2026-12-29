@@ -104,6 +104,7 @@
   .hot path { stroke:var(--signal); } .hot circle { fill:var(--signal); } .hot span { background:var(--signal); color:#0f2233; }
   #controls { position:absolute; z-index:1; left:50%; bottom:24px; transform:translateX(-50%); width:min(760px, calc(100% - 32px)); height:64px; padding:0 10px; border-radius:16px; background:var(--panel); box-shadow:var(--shadow); display:flex; align-items:center; gap:16px; font-size:14px; font-weight:500; }
   #play { width:44px; border-radius:50%; padding:0; flex:none; } #play .i { width:24px; height:24px; } #play .p1 { fill:currentColor; } #play[aria-pressed="true"] .p1, #play[aria-pressed="false"] .p2 { display:none; }
+  #run { min-height:40px; padding:0 14px; font-size:14px; flex:none; } #run[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--on-ink); }
   .explode { flex:1; min-width:0; display:flex; align-items:center; gap:16px; }
   input[type="range"] { -webkit-appearance:none; appearance:none; flex:1; min-width:0; height:32px; margin:0; background:linear-gradient(90deg, var(--ink) var(--p, 0%), var(--track) var(--p, 0%)) center/100% 4px no-repeat; cursor:pointer; border-radius:4px; }
   input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:var(--ink); border:3px solid var(--panel); box-shadow:0 0 0 1px var(--line); }
@@ -176,7 +177,7 @@
   #hero-view { position:relative; margin-right:calc(-1 * max(64px, (100vw - 1312px) / 2) + 24px); }
   #poster { position:absolute; left:12%; top:8px; width:78%; height:686px; object-fit:contain; } .live #poster { display:none; }
   #hero-view #view { bottom:114px; } #hero-view:not(.live) :is(canvas, #labels) { visibility:hidden; }
-  #hero-view #controls { background:none; box-shadow:none; width:auto; left:66px; right:80px; bottom:36px; height:56px; padding:0; transform:none; font-size:15px; } #hero-view #mode { display:none; } #hero-view input[type="range"] { --panel:var(--bg); }
+  #hero-view #controls { background:none; box-shadow:none; width:auto; left:66px; right:80px; bottom:36px; height:56px; padding:0; transform:none; font-size:15px; } #hero-view #mode, #hero-view #run { display:none; } #hero-view input[type="range"] { --panel:var(--bg); }
   #landing h2 { font-size:44px; line-height:1.1; }
   #landing .ready { background:var(--panel); padding-block:72px 96px; } .ready > p { font-size:18px; color:var(--muted); margin-top:9px; }
   .cards { display:grid; grid-template-columns:190fr 285fr 165fr 270fr 240fr; gap:40px; align-items:end; margin-top:66px; }
@@ -413,6 +414,7 @@
       <div id="controls">
         <button type="button" id="play" class="primary" aria-label="Auto-explode (Space)" aria-pressed="false"><svg class="i p1" aria-hidden="true"><use href="#i-play"/></svg><svg class="i p2" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
         <label class="explode"><span>Assembled</span><input id="explode" type="range" min="0" max="1" step="0.01" value="0.55" autocomplete="off" aria-label="Explode parts apart"><span>Exploded</span></label>
+        <button type="button" id="run" aria-pressed="false" hidden>Run</button>
         <div id="mode" class="seg" role="group" aria-label="Model style"><button type="button" data-mode="simple">Simple</button><button type="button" data-mode="realistic">Realistic</button></div>
       </div>
     </div>
@@ -496,6 +498,7 @@
       <h2 id="help-title">Shortcuts and preferences</h2>
       <dl class="keys">
         <div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div><div><dt><kbd>E</kbd></dt><dd>Explode or assemble</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Run the engine</dd></div>
         <div><dt><kbd>M</kbd></dt><dd>Simple or Realistic</dd></div><div><dt><kbd>T</kbd></dt><dd>Start the tour</dd></div>
         <div><dt><kbd>← →</kbd></dt><dd>Move through the tour</dd></div><div><dt><kbd>Q</kbd></dt><dd>Start the quiz</dd></div>
         <div><dt><kbd>/</kbd></dt><dd>Search parts</dd></div><div><dt><kbd>D</kbd></dt><dd>Light or dark theme</dd></div>
