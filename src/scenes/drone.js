@@ -1,11 +1,11 @@
 import { part } from "./parts.js";
 
-// X-frame quadcopter, ~35 cm across. Front is +z (the camera side).
+// X-frame quadcopter, ~35 cm across. Front is +z (the camera side), so the drone's own right is -x.
 const CORNERS = [
-  { id: "fr", name: "front-right", x: 1, z: 1, spin: "clockwise" },
-  { id: "fl", name: "front-left", x: -1, z: 1, spin: "counter-clockwise" },
-  { id: "br", name: "back-right", x: 1, z: -1, spin: "counter-clockwise" },
-  { id: "bl", name: "back-left", x: -1, z: -1, spin: "clockwise" },
+  { id: "fr", name: "front-right", x: -1, z: 1, spin: "clockwise" },
+  { id: "fl", name: "front-left", x: 1, z: 1, spin: "counter-clockwise" },
+  { id: "br", name: "back-right", x: -1, z: -1, spin: "counter-clockwise" },
+  { id: "bl", name: "back-left", x: 1, z: -1, spin: "clockwise" },
 ];
 const R = 9.9; // motor offset along x and z (about 14 cm from the center)
 
@@ -21,8 +21,8 @@ export const DRONE = {
   summary: "A quadcopter has no wings, no rudder and no moving control surfaces. It steers just by changing how fast each of its four propellers spins.",
   parts: [
     part("body", "Body", "The central shell that protects the electronics and holds everything together.", "box", [10, 3, 14], [0, 0, 0], [0, 0, 0], "#111827", { opacity: 0.35 }),
-    part("arm-a", "Arm (front-right to back-left)", "One of the two crossing carbon-fiber arms that hold the motors far apart. Longer arms mean more stability.", "box", [28, 1.5, 2.5], [0, 0, 0], [0, -3, 0], "#374151", { rotation: [0, -45, 0] }),
-    part("arm-b", "Arm (front-left to back-right)", "The other crossing arm. Carbon fiber is very stiff and very light.", "box", [28, 1.5, 2.5], [0, 0, 0], [0, -3, 0], "#374151", { rotation: [0, 45, 0] }),
+    part("arm-a", "Arm (front-right to back-left)", "One of the two crossing carbon-fiber arms that hold the motors far apart. Longer arms mean more stability.", "box", [28, 1.5, 2.5], [0, 0, 0], [0, -3, 0], "#374151", { rotation: [0, 45, 0] }),
+    part("arm-b", "Arm (front-left to back-right)", "The other crossing arm. Carbon fiber is very stiff and very light.", "box", [28, 1.5, 2.5], [0, 0, 0], [0, -3, 0], "#374151", { rotation: [0, -45, 0] }),
     ...motors,
     ...props,
     part("battery", "Battery (LiPo)", "A lithium-polymer battery. It can dump a huge amount of power quickly, which the motors need, but it only lasts about 20–30 minutes of flight.", "box", [7, 2.5, 9], [0, 2.75, 0], [0, 14, 0], "#facc15"),
@@ -32,8 +32,8 @@ export const DRONE = {
     part("gps", "GPS module", "Listens to satellites to know exactly where the drone is, so it can hover in place or fly home on its own.", "cylinder", [3.5, 1], [0, 7, -6], [0, 22, -4], "#e5e7eb"),
     part("camera", "Camera", "Records video and shows the pilot what the drone sees.", "box", [3, 3, 3], [0, -0.5, 8.5], [0, 0, 8], "#1f2937"),
     part("lens", "Camera lens", "Focuses light onto the camera's sensor.", "cylinder", [1.8, 1], [0, -0.5, 10.5], [0, 0, 12], "#0ea5e9", { rotation: [90, 0, 0] }),
-    part("leg-left", "Landing leg (left)", "Keeps the camera and body off the ground when landing.", "box", [0.8, 5, 10], [-4, -4, 0], [-6, -8, 0], "#4b5563"),
-    part("leg-right", "Landing leg (right)", "The matching leg on the other side.", "box", [0.8, 5, 10], [4, -4, 0], [6, -8, 0], "#4b5563"),
+    part("leg-left", "Landing leg (left)", "Keeps the camera and body off the ground when landing.", "box", [0.8, 5, 10], [4, -4, 0], [6, -8, 0], "#4b5563"),
+    part("leg-right", "Landing leg (right)", "The matching leg on the other side.", "box", [0.8, 5, 10], [-4, -4, 0], [-6, -8, 0], "#4b5563"),
   ],
   tour: [
     { title: "Four propellers, no wings", text: "Everything a quadcopter does, from hovering and climbing to turning and flying forward, comes from changing the speeds of four propellers. Red discs are the front, blue are the back.", focus: [] },

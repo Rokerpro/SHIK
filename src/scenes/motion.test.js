@@ -38,3 +38,14 @@ test("bicycle: the pedal stays on the crank, and the link runs smoothly forward 
     assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.11, `link jumps at ${a}`);
   }
 });
+
+test("drone: left and right are the drone's own, and each arm reaches the motors it names", () => {
+  const p = Object.fromEntries(DRONE.parts.map((p) => [p.id, p]));
+  assert.ok(p.camera.position.z > 0); // facing +z with y up, right is -x
+  for (const id of ["motor-fr", "motor-br", "prop-fr", "prop-br", "leg-right"]) assert.ok(p[id].position.x < 0, id);
+  for (const id of ["motor-fl", "motor-bl", "prop-fl", "prop-bl", "leg-left"]) assert.ok(p[id].position.x > 0, id);
+  for (const [arm, motor] of [["arm-a", "motor-fr"], ["arm-a", "motor-bl"], ["arm-b", "motor-fl"], ["arm-b", "motor-br"]]) {
+    const a = (p[arm].rotation.y * Math.PI) / 180; // the arm runs along (cos a, -sin a) in x, z
+    near(p[motor].position.x * Math.sin(a) + p[motor].position.z * Math.cos(a), 0, `${arm} to ${motor}`);
+  }
+});
