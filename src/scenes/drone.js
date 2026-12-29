@@ -39,10 +39,18 @@ export const DRONE = {
     { title: "Four propellers, no wings", text: "Everything a quadcopter does, from hovering and climbing to turning and flying forward, comes from changing the speeds of four propellers. Red discs are the front, blue are the back.", focus: [] },
     { title: "The X frame", text: "Two crossing arms hold the motors at the corners. Spreading the motors apart gives each one leverage to tilt the drone.", focus: ["body", "arm-a", "arm-b"] },
     { title: "Thrust", text: "Each motor spins a propeller that pushes air down. If the four pushes together beat gravity, the drone rises; if they equal it, it hovers.", focus: ["motor-fr", "motor-fl", "motor-br", "motor-bl", "prop-fr", "prop-fl", "prop-br", "prop-bl"] },
-    { title: "Why it doesn't spin around", text: "Each spinning propeller tries to twist the drone the opposite way. Diagonal pairs spin in opposite directions, so the twists cancel. Speed up one pair and slow the other, and the drone turns on the spot.", focus: ["prop-fr", "prop-bl", "motor-fr", "motor-bl"] },
+    { title: "Why it doesn't spin around", text: "Each spinning propeller tries to twist the drone the opposite way. Diagonal pairs spin in opposite directions, so the twists cancel. Speed up one pair and slow the other, and the drone turns on the spot. In Simple mode, press Run to see which way each one turns.", focus: ["prop-fr", "prop-bl", "motor-fr", "motor-bl"] },
     { title: "Steering by tilting", text: "To fly forward, the back motors speed up and the front ones slow down. The drone tips its nose down and part of its thrust now pushes it forward.", focus: ["prop-br", "prop-bl", "prop-fr", "prop-fl"] },
     { title: "The brain", text: "No human could balance four motors by hand. The flight controller does it hundreds of times per second, and the GPS tells it where it is in the world.", focus: ["flight-controller", "gps", "gps-mast"] },
     { title: "Power", text: "The battery feeds the ESCs, which turn the flight controller's commands into exact power for each motor.", focus: ["battery", "esc"] },
     { title: "Eyes", text: "The camera at the front records video, and many drones stream it live to the pilot's screen or goggles.", focus: ["camera", "lens"] },
   ],
 };
+
+// How each moving part turns; same form as ENGINE_MOTION. Slowed down a lot, so the eye can follow the direction.
+export const DRONE_MOTION = Object.fromEntries(
+  CORNERS.flatMap((c) => {
+    const spin = (a) => ({ turn: [0, (c.spin === "clockwise" ? -3 : 3) * a, 0] }); // as seen from above
+    return [[`motor-${c.id}`, spin], [`prop-${c.id}`, spin]];
+  }),
+);

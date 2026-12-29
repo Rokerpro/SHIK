@@ -20,6 +20,8 @@ function geometry({ shape, size: { x, y, z } }) {
   }
 }
 
+const spinsInPlace = (move) => !!move?.turn && !move.at;
+
 // Simple mode: one primitive per part, with faint outlines like a diagram.
 function simpleMesh(p, realistic, spins) {
   const mat = new THREE.MeshStandardMaterial({ color: p.color, opacity: p.opacity, roughness: 0.55, metalness: 0.15 });
@@ -154,13 +156,12 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     group = new THREE.Group();
     nodes = data.parts.map((p) => {
       const node = new THREE.Group();
-      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic, !!moves?.[p.id]?.(1).turn));
+      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic, spinsInPlace(moves?.[p.id]?.(1))));
       node.rotation.set(p.rotation.x * DEG, p.rotation.y * DEG, p.rotation.z * DEG);
       node.userData = { part: p, rest: node.quaternion.clone(), base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
       node.traverse((o) => {
         if (!o.isMesh) return;
         o.material = o.material.clone(); // builders may share materials; focus() edits them per part
-        if (!builders?.[p.id]) o.material.opacity = p.opacity;
         o.material.userData.baseOpacity = o.material.opacity;
         o.material.userData.baseGlow = [o.material.emissive?.clone(), o.material.emissiveIntensity]; // e.g. a lit screen
         o.receiveShadow = realistic;

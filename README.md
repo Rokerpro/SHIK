@@ -24,7 +24,7 @@ npm test
 - **Explore the parts:** rotate the model, pull it apart with a slider, search for or click a part to read about it, or take the guided tour.
 - **Build any topic:** type it, or photograph a textbook diagram or object, and Claude builds the scene with your Anthropic API key.
 - **Simple and Realistic modes:** Realistic shows four of the built-in scenes as labeled real 3D models; the laptop is hand-built. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
-- **Run the engine:** press Run (or `R`) to watch the pistons, rods and crankshaft of the Simple engine move together.
+- **Run it:** press Run (or `R`) to watch the Simple engine, drone and bicycle move the way the real ones do.
 - **Quiz mode:** questions are made from the scene's parts, with no API call.
 - **Saved models:** sign in with GitHub to keep the models you build on any device. Anyone with a model's share link can open it; only its owner can delete it.
 - **PNG export, light and dark themes, a phone layout and keyboard shortcuts** (press `?`).

@@ -7,6 +7,8 @@ import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
 import { SCENES } from "./scenes/index.js";
 import { ENGINE_MOTION } from "./scenes/engine.js";
+import { DRONE_MOTION } from "./scenes/drone.js";
+import { BICYCLE_MOTION } from "./scenes/bicycle.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
 import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
@@ -141,7 +143,7 @@ let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
-const MOTION = { engine: ENGINE_MOTION }; // built-in scenes whose Simple model can run
+const MOTION = { engine: ENGINE_MOTION, drone: DRONE_MOTION, bicycle: BICYCLE_MOTION }; // built-in scenes whose Simple model can run
 const motion = () => (mode === "simple" ? MOTION[sceneKey] : null);
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
 function reload() {
@@ -314,7 +316,7 @@ function setRunning(on) {
 }
 $("run").onclick = () => {
   if (mode !== "simple") otherMode(), status("Switched to Simple: the realistic model can't run yet."); // its parts are different
-  if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press turns the crank a little
+  if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press moves it on a little
   setRunning($("run").ariaPressed !== "true");
 };
 
