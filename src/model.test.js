@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { normalize, pieces, assemble } from "./model.js";
+import { normalize, pieces, assemble, hubOf } from "./model.js";
 import { sanitizeScene } from "./sanitize.js";
 
 function box(name, x, y, z) {
@@ -75,4 +75,24 @@ test("assemble groups pieces into parts, adds leftovers, and builders keep meshe
   assert.equal(g.children[0].children.length, 0); // spoiler not dragged along
   // Wheels explode outward and downward-ish, away from the middle.
   assert.ok(Math.hypot(...Object.values(scene.parts[0].explode)) > 0);
+});
+
+test("a moving piece gets its own pivot at the hub, and starts exactly where it was", () => {
+  const list = pieces(normalize(toy()));
+  const w1 = list.find((p) => p.name.endsWith("W1"));
+  const hub = hubOf(w1);
+  assert.ok(hub.distanceTo(w1.center) < 1e-6); // a box's surface is centered on the box
+  const move = () => ({});
+  const plan = { title: "Toy", summary: "", parts: [{ id: "wheels", name: "Wheels", description: "", pieces: list.filter((p) => /W\d$/.test(p.name)).map((p) => p.index) }], tour: [] };
+  const { scene, builders } = assemble(list, plan, { moves: { [w1.index]: { hub, move } } });
+  const g = builders.wheels();
+  const { x, y, z } = scene.parts[0].position;
+  g.position.set(x, y, z);
+  g.updateMatrixWorld(true);
+  const pivots = g.children.filter((o) => o.userData.move);
+  assert.equal(pivots.length, 1);
+  assert.equal(pivots[0].userData.move, move);
+  const at = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+  assert.ok(at(pivots[0]).distanceTo(hub) < 0.01); // the part's position is rounded to 0.01
+  assert.ok(at(pivots[0].children[0]).distanceTo(at(w1.object)) < 0.01);
 });

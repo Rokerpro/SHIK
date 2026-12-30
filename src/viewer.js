@@ -72,7 +72,8 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   let group = new THREE.Group();
   let nodes = [];
   let explodeT = 0;
-  let moves = null; // part id -> (crank angle) => { at, turn }, for scenes that can run
+  let moves = null; // part id -> (angle) => { at, turn, scale }, for scenes that can run
+  let movers = []; // the same for single pieces inside a real model's parts (see assemble)
   let angle = 0;
   let running = false;
   let useComposer = false;
@@ -80,15 +81,22 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   let fly = null; // camera animation target: { pos, look }
   controls.addEventListener("start", () => (fly = null)); // user takes over
 
-  const turned = new THREE.Quaternion();
   const euler = new THREE.Euler();
+  const unturned = new THREE.Quaternion();
+  function place(o, rest, { at = [0, 0, 0], turn = [0, 0, 0], scale = [1, 1, 1] } = {}) {
+    o.position.set(o.position.x + at[0], o.position.y + at[1], o.position.z + at[2]);
+    o.quaternion.setFromEuler(euler.set(...turn)).multiply(rest);
+    o.scale.set(...scale);
+  }
   function pose() {
     for (const n of nodes) {
       const { part, base, dir, rest } = n.userData;
-      const { at = [0, 0, 0], turn = [0, 0, 0] } = moves?.[part.id]?.(angle) ?? {};
       n.position.copy(base).addScaledVector(dir, explodeT);
-      n.position.set(n.position.x + at[0], n.position.y + at[1], n.position.z + at[2]);
-      n.quaternion.copy(rest).premultiply(turned.setFromEuler(euler.set(...turn)));
+      place(n, rest, moves?.[part.id]?.(angle));
+    }
+    for (const m of movers) {
+      m.position.copy(m.userData.base);
+      place(m, unturned, m.userData.move(angle));
     }
   }
 
@@ -170,6 +178,8 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
       group.add(node);
       return node;
     });
+    movers = [];
+    group.traverse((o) => o.userData.move && movers.push(o));
     scene.add(group);
 
     renderer.toneMapping = realistic ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;

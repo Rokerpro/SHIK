@@ -5,10 +5,7 @@ import { makeQuiz, hintOut } from "./quiz.js";
 import { questionText, buildingTitle } from "./text.js";
 import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
-import { SCENES } from "./scenes/index.js";
-import { ENGINE_MOTION } from "./scenes/engine.js";
-import { DRONE_MOTION } from "./scenes/drone.js";
-import { BICYCLE_MOTION } from "./scenes/bicycle.js";
+import { SCENES, MOTION } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
 import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
@@ -143,8 +140,6 @@ let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
-const MOTION = { engine: ENGINE_MOTION, drone: DRONE_MOTION, bicycle: BICYCLE_MOTION }; // built-in scenes whose Simple model can run
-const motion = () => (mode === "simple" ? MOTION[sceneKey] : null);
 // Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
 function reload() {
   viewer.load(scene, builders(), { keepView: true });
@@ -205,7 +200,7 @@ function show(data, key = null, real = null) {
   $("psearch").value = "";
   $("psearch").placeholder = `Search ${scene.parts.length} parts`;
   filterParts();
-  viewer.load(scene, builders(), { motion: motion() });
+  viewer.load(scene, builders(), { motion: modelBuilders ? null : MOTION[key] });
   setRunning(false);
   $("run").hidden = !MOTION[key];
   goStep(-1);
@@ -315,7 +310,7 @@ function setRunning(on) {
   $("run").ariaPressed = String(on);
 }
 $("run").onclick = () => {
-  if (mode !== "simple") otherMode(), status("Switched to Simple: the realistic model can't run yet."); // its parts are different
+  if (mode !== "simple" && !MODELS[sceneKey].motion) otherMode(), status("Switched to Simple: this realistic model can't show its inside moving.");
   if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press moves it on a little
   setRunning($("run").ariaPressed !== "true");
 };
@@ -847,7 +842,11 @@ async function openBuiltin(key) {
   status("Loading the real 3D model…", "busy");
   try {
     const real = await loadModel(key);
-    if (n === shown) show(real.scene, key, real), status("");
+    if (n !== shown) return;
+    const on = $("run").ariaPressed === "true"; // started while this was loading
+    show(real.scene, key, real);
+    setRunning(on);
+    status("");
   } catch (e) {
     console.error(e);
     if (n === shown) status("Couldn't load the real 3D model, so this is the hand-built one.", "err");

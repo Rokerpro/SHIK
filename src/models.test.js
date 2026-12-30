@@ -18,6 +18,11 @@ for (const [key, m] of Object.entries(MODELS)) {
     const plan = planFor(m, names);
     const ids = new Set(plan.parts.map((p) => p.id));
     for (const t of plan.tour) for (const f of t.focus) assert.ok(ids.has(f), `${key}: tour points at unknown part ${f}`);
+    for (const [which, around, make] of m.motion ?? []) {
+      assert.ok(names.some((n) => which.test(n)) && names.some((n) => around.test(n)), `${key}: motion rule ${which} around ${around} matches nothing`);
+      const { at = [0, 0, 0], turn = [0, 0, 0], scale = [1, 1, 1] } = make({ x: 1, y: 2, z: 3 })(0);
+      assert.deepEqual([...at, ...turn, ...scale].map((v) => v + 0), [0, 0, 0, 0, 0, 0, 1, 1, 1], `${key}: ${which} starts at rest`);
+    }
     assert.ok(m.credit.name && m.credit.author && m.credit.license);
   });
 }

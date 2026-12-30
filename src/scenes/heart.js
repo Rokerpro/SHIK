@@ -36,6 +36,33 @@ export const HEART = {
     { title: "Out to the body", text: "The powerful left ventricle pushes blood up the aorta, over the arch, and down to every part of your body. Then the whole loop starts again.", focus: ["left-ventricle", "ascending-aorta", "aortic-arch", "descending-aorta"] },
     { title: "No mixing", text: "The septum keeps the two sides apart, so blood that already has oxygen never mixes with blood that needs it.", focus: ["septum"] },
     { title: "Lub-dub", text: "The valves are one-way doors. The 'lub' of a heartbeat is the tricuspid and mitral valves snapping shut, and the 'dub' is the valves at the exits closing a moment later.", focus: ["tricuspid-valve", "mitral-valve"] },
-    { title: "The spark of every beat", text: "The SA node is the heart's built-in pacemaker. It fires an electrical pulse that makes the atria squeeze first and then the ventricles, about 60–100 times a minute.", focus: ["sa-node"] },
+    { title: "The spark of every beat", text: "The SA node is the heart's built-in pacemaker. It fires an electrical pulse that makes the atria squeeze first and then the ventricles, about 60–100 times a minute. Press Run to watch it, slowed down.", focus: ["sa-node", "right-atrium", "left-atrium", "right-ventricle", "left-ventricle"] },
   ],
+};
+
+// One heartbeat every half turn of `a`: how strongly each step is happening, from 0 (rest) to 1.
+const during = (p, from, to) => (p > from && p < to ? Math.sin((Math.PI * (p - from)) / (to - from)) ** 2 : 0);
+export function beat(a) {
+  const p = (a / Math.PI) % 1;
+  return { spark: during(p, 0, 0.2), atria: during(p, 0.1, 0.4), ventricles: during(p, 0.35, 0.65), arteries: during(p, 0.4, 0.8) };
+}
+
+// How each part changes size; same form as ENGINE_MOTION, with `scale` along the part's own x, y, z.
+const atrium = (a) => ({ scale: Array(3).fill(1 - 0.16 * beat(a).atria) });
+const ventricle = (a) => ({ scale: [1 - 0.16 * beat(a).ventricles, 1 - 0.08 * beat(a).ventricles, 1 - 0.16 * beat(a).ventricles] });
+const valve = (a) => ({ scale: [1 - 0.5 * beat(a).ventricles, 1 - 0.5 * beat(a).ventricles, 1] }); // shuts while the ventricles squeeze
+const artery = (a) => ({ scale: [1 + 0.14 * beat(a).arteries, 1, 1 + 0.14 * beat(a).arteries] }); // bulges as the blood arrives
+export const HEART_MOTION = {
+  "sa-node": (a) => ({ scale: Array(3).fill(1 + 0.8 * beat(a).spark) }),
+  "right-atrium": atrium,
+  "left-atrium": atrium,
+  "right-ventricle": ventricle,
+  "left-ventricle": ventricle,
+  "tricuspid-valve": valve,
+  "mitral-valve": valve,
+  "pulmonary-trunk": artery,
+  "pulmonary-arteries": artery,
+  "ascending-aorta": artery,
+  "aortic-arch": artery,
+  "descending-aorta": artery,
 };

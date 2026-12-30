@@ -2,14 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DRONE, DRONE_MOTION } from "./drone.js";
 import { BICYCLE, BICYCLE_MOTION } from "./bicycle.js";
+import { HEART, HEART_MOTION, beat } from "./heart.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} is not ${b}`);
 
-for (const [scene, motion] of [[DRONE, DRONE_MOTION], [BICYCLE, BICYCLE_MOTION]])
+for (const [scene, motion] of [[DRONE, DRONE_MOTION], [BICYCLE, BICYCLE_MOTION], [HEART, HEART_MOTION]])
   test(`${scene.title}: moving parts exist and start at rest`, () => {
     for (const [id, move] of Object.entries(motion)) {
       assert.ok(scene.parts.some((p) => p.id === id), `${id} is a part`);
       for (const v of [...(move(0).at ?? []), ...(move(0).turn ?? [])]) near(v, 0, id);
+      for (const v of move(0).scale ?? []) near(v, 1, id);
     }
   });
 
@@ -48,4 +50,16 @@ test("drone: left and right are the drone's own, and each arm reaches the motors
     const a = (p[arm].rotation.y * Math.PI) / 180; // the arm runs along (cos a, -sin a) in x, z
     near(p[motor].position.x * Math.sin(a) + p[motor].position.z * Math.cos(a), 0, `${arm} to ${motor}`);
   }
+});
+
+test("heart: spark, then atria, then ventricles, then arteries, and the valves shut as the ventricles squeeze", () => {
+  const steps = ["spark", "atria", "ventricles", "arteries"];
+  const peak = (step) => Array.from({ length: 100 }, (_, i) => i / 100).reduce((best, p) => (beat(p * Math.PI)[step] > beat(best * Math.PI)[step] ? p : best), 0);
+  const peaks = steps.map(peak);
+  assert.deepEqual(peaks, [...peaks].sort((a, b) => a - b));
+  assert.equal(new Set(peaks).size, 4);
+  const squeezed = peak("ventricles") * Math.PI;
+  assert.ok(HEART_MOTION["left-ventricle"](squeezed).scale[0] < 0.9);
+  assert.ok(HEART_MOTION["mitral-valve"](squeezed).scale[0] < 0.6);
+  near(HEART_MOTION["mitral-valve"](peak("atria") * Math.PI).scale[0], 1, "open while the atria squeeze");
 });

@@ -76,6 +76,21 @@ function pathName(o) {
   return names.join(" > ") || "(unnamed)";
 }
 
+// The middle of a mesh's surface. For a wheel or a propeller that's its axle, which the middle of its box often isn't.
+export function hubOf({ object }) {
+  const { index, attributes } = object.geometry;
+  const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+  const hub = new THREE.Vector3();
+  let total = 0;
+  for (let i = 0; i < (index ?? attributes.position).count; i += 3) {
+    [a, b, c].forEach((v, k) => v.fromBufferAttribute(attributes.position, index ? index.getX(i + k) : i + k).applyMatrix4(object.matrixWorld));
+    const area = new THREE.Triangle(a, b, c).getArea();
+    hub.addScaledVector(a.add(b).add(c), area / 3);
+    total += area;
+  }
+  return hub.divideScalar(total);
+}
+
 // Text summary of the pieces for Claude: index, name, where it sits and how big it is.
 export const describePieces = (list) =>
   list
@@ -88,7 +103,8 @@ export const describePieces = (list) =>
 // plan: { title, summary, parts: [{ id, name, description, pieces: [index] }], tour, omit?: [index] }
 // Returns { scene, builders }: scene in the usual format (bounding boxes stand in as the simple shapes),
 // builders map each part id to its real meshes, positioned around the part's center.
-export function assemble(list, plan, { otherName = "Other pieces" } = {}) {
+// moves: piece index -> { hub, move }, for pieces that can run: move(angle) is applied around the hub.
+export function assemble(list, plan, { otherName = "Other pieces", moves = {} } = {}) {
   const used = new Set(plan.omit); // omitted pieces are left out entirely
   const parts = plan.parts
     .map((p) => ({ ...p, pieces: p.pieces.filter((i) => list[i] && !used.has(i) && used.add(i)) }))
@@ -126,7 +142,15 @@ export function assemble(list, plan, { otherName = "Other pieces" } = {}) {
         const copy = list[i].object.userData.selfOnly ? new THREE.Mesh(src.geometry, src.material) : src.clone(true);
         copy.matrixAutoUpdate = false;
         copy.matrix.copy(inv).multiply(src.matrixWorld);
-        g.add(copy);
+        if (!moves[i]) {
+          g.add(copy);
+          continue;
+        }
+        const pivot = new THREE.Group();
+        pivot.position.copy(moves[i].hub).sub(c);
+        pivot.userData = { base: pivot.position.clone(), move: moves[i].move };
+        copy.matrix.premultiply(new THREE.Matrix4().makeTranslation(pivot.position.clone().negate()));
+        g.add(pivot.add(copy));
       }
       return g;
     };

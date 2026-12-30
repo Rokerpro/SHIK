@@ -1,16 +1,31 @@
 // Real artist-made models for the built-in scenes (Realistic mode), with hand-written labels and tours.
 // Each part lists regexes that pick the model's pieces by name; `omit` drops pieces that only get in the way.
+// `motion` makes pieces move when the model runs: [pieces, the piece they move around, (arm) => (angle) => { at, turn, scale }],
+// where `arm` points from there to the piece. Earlier rules win.
 // The model files are in public/glb/ (not models/: the Worker claims that path for its API; made smaller with glTF-Transform); credits are shown under the parts.
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { normalize, pieces, assemble } from "./model.js";
+import { normalize, pieces, assemble, hubOf } from "./model.js";
+import { beat } from "./scenes/heart.js";
 
 const sketchfab = (name, author, url) => ({ name, author, license: "CC BY 4.0", url, site: "Sketchfab" });
+
+const spin = (speed) => () => (a) => ({ turn: [0, speed * a, 0] }); // around the upright axis
+const roll = (speed) => () => (a) => ({ turn: [0, 0, -speed * a] }); // forward, toward +x
+const squeeze = (step, amount) => () => (a) => ({ scale: Array(3).fill(1 - amount * beat(a)[step]) });
+const GEARING = 7.1 / 2.1; // the bicycle's front gear is this many times bigger than its back gear
 
 export const MODELS = {
   heart: {
     credit: { name: "BodyParts3D", author: "DBCLS", license: "CC BY-SA 2.1 JP", url: "https://lifesciencedb.jp/bp3d/", site: "Life Science Database" },
     omit: [/Inferior_vena_cava_1/], // a long stretch of vein below the heart that shrinks everything else on screen
+    motion: [
+      // Everything that hangs in the ventricles moves with their walls, toward the top where the arteries leave.
+      [/ventricle|leaflet/, /Right_anterior_cusp_of_pulmonary/, squeeze("ventricles", 0.07)],
+      [/Wall_of_(left|right)_atrium/, /Anterior_cusp_of_aortic/, squeeze("atria", 0.06)],
+      [/aorta/, /Ascending_aorta/, squeeze("arteries", -0.04)],
+      [/Pulmonary_trunk/, /Pulmonary_trunk/, squeeze("arteries", -0.05)],
+    ],
     title: "How the human heart works",
     summary: "A real human heart, built from medical scans. It is two pumps side by side: the right one sends tired blood to the lungs, the left one sends fresh blood to the whole body.",
     parts: [
@@ -34,7 +49,7 @@ export const MODELS = {
       ["To the lungs", "The right atrium squeezes blood through the tricuspid valve into the right ventricle, which pumps it through the pulmonary valve and up the pulmonary trunk to the lungs.", ["tricuspid-valve", "ventricles", "pulmonary-valve", "pulmonary-trunk"]],
       ["Fresh blood returns", "Oxygen-rich blood comes back through the pulmonary veins into the left atrium, then through the mitral valve into the left ventricle.", ["pulmonary-veins", "left-atrium", "mitral-valve"]],
       ["Out to the body", "The strong left ventricle pushes blood through the aortic valve into the aorta, over the arch, and on to every part of your body.", ["ventricles", "aortic-valve", "aorta"]],
-      ["Keeping the doors shut", "When the ventricles squeeze, the papillary muscles pull on the valve flaps so they close tight instead of flipping back. The 'lub-dub' you hear is these valves closing.", ["papillary-muscles", "tricuspid-valve", "mitral-valve"]],
+      ["Keeping the doors shut", "When the ventricles squeeze, the papillary muscles pull on the valve flaps so they close tight instead of flipping back. The 'lub-dub' you hear is these valves closing. Press Run to watch it beat, slowed down.", ["papillary-muscles", "tricuspid-valve", "mitral-valve"]],
       ["Feeding the heart", "The heart muscle needs blood too. After using it, that blood drains through the coronary sinus back into the right atrium.", ["coronary-sinus"]],
     ],
   },
@@ -72,6 +87,12 @@ export const MODELS = {
 
   drone: {
     credit: sketchfab("Fpv Racing Drone Quadcopter", "eagleanurag", "https://sketchfab.com/3d-models/fpv-racing-drone-quadcopter-fa8b1ca2695e4022a9b4c70401f04b05"),
+    motion: [
+      [/polySurface271_/, /polySurface271_/, spin(-3)], // front right and back left: clockwise from above
+      [/polySurface273_/, /polySurface273_/, spin(-3)],
+      [/polySurface270_/, /polySurface270_/, spin(3)],
+      [/polySurface272_/, /polySurface272_/, spin(3)],
+    ],
     title: "How a quadcopter drone works",
     summary: "A real FPV racing drone. Four motors spin four propellers, and a tiny computer changes their speeds hundreds of times a second to keep it steady and steer it.",
     parts: [
@@ -89,7 +110,7 @@ export const MODELS = {
     tour: [
       ["Four spinning propellers", "This is a real FPV racing drone. It has no wings and no rudder: it flies only by changing how fast each of its four propellers spins.", ["propellers"]],
       ["Motors and frame", "Each propeller sits on its own brushless motor, held at the end of a carbon-fiber arm.", ["motors", "frame"]],
-      ["No spinning in circles", "Two propellers spin clockwise and two counter-clockwise. Their twisting forces cancel out, so the body doesn't spin.", ["propellers"]],
+      ["No spinning in circles", "Two propellers spin clockwise and two counter-clockwise. Their twisting forces cancel out, so the body doesn't spin. Press Run to see which way each one turns.", ["propellers"]],
       ["The brain", "The flight controller feels every tiny tilt and corrects it by speeding up or slowing down motors, hundreds of times a second.", ["flight-controller"]],
       ["Steering", "To fly forward, the back motors speed up so the drone tips its nose down. To turn, one pair of propellers speeds up and the other slows down.", ["motors", "flight-controller"]],
       ["Power", "The battery feeds a power board, which sends current along the arms to each motor.", ["battery", "power-wiring"]],
@@ -99,6 +120,13 @@ export const MODELS = {
 
   bicycle: {
     credit: sketchfab("Old Bicycle", "Tidominer", "https://sketchfab.com/3d-models/old-bicycle-17ab00cb733443a2b552a2b620a68087"),
+    motion: [
+      // The pedals go around with the cranks but stay level, as they do under a foot.
+      [/(Left|Right)-Pedal/, /Center-Gear_/, ({ x, y }) => (a) => ({ at: [x * Math.cos(a) + y * Math.sin(a) - x, y * Math.cos(a) - x * Math.sin(a) - y, 0] })],
+      [/Bicycle-Pedals|Center-Gear/, /Center-Gear_/, roll(1)],
+      [/Back-(Tire|Spokes|Gear)/, /Back-Tire_/, roll(GEARING)],
+      [/Front-(Tire|Spokes)/, /Front-Tire_/, roll(GEARING)],
+    ],
     title: "How a bicycle works",
     summary: "A classic bicycle. Your legs turn the pedals, a chain carries that turning to the back wheel, and the bike rolls forward.",
     parts: [
@@ -117,7 +145,7 @@ export const MODELS = {
       ["A simple machine", "A bicycle turns the up-and-down push of your legs into forward motion, using a few very old ideas: the wheel, the lever and the gear.", []],
       ["Pushing the pedals", "Your feet push the pedals around. The cranks act as levers that turn the front gear.", ["pedals", "chainring"]],
       ["The chain", "The chain wraps around both gears and carries the turning from the front gear to the back.", ["chainring", "chain", "rear-sprocket"]],
-      ["Gearing up", "The back gear is smaller than the front one, so each turn of the pedals spins the rear wheel more than once. You trade a bit of effort for speed.", ["chainring", "rear-sprocket", "rear-wheel"]],
+      ["Gearing up", "The back gear is smaller than the front one, so each turn of the pedals spins the rear wheel more than once. You trade a bit of effort for speed. Press Run to compare them.", ["chainring", "rear-sprocket", "rear-wheel"]],
       ["Wheels", "The rear wheel pushes the bike forward while the front wheel follows and steers. Tight spokes keep both strong and light.", ["rear-wheel", "front-wheel"]],
       ["Steering and balance", "Turning the handlebars points the front wheel. Moving bikes stay upright mostly because you keep steering a little under your center of balance.", ["handlebars", "front-wheel"]],
       ["Holding it all together", "The frame links every part and carries your weight from the saddle down to the wheels.", ["frame", "seat"]],
@@ -133,12 +161,22 @@ export function loadModel(key) {
     const m = MODELS[key];
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`./glb/${key}.glb`);
     const list = pieces(normalize(gltf.scene), 200);
-    const { scene, builders } = assemble(list, planFor(m, list.map((p) => p.name)));
+    const { scene, builders } = assemble(list, planFor(m, list.map((p) => p.name)), { moves: movesFor(m, list) });
     return { scene, builders, credit: m.credit };
   })().catch((e) => {
     delete cache[key]; // try again next time
     throw e;
   }));
+}
+
+// Turns a model's motion rules into assemble()'s `moves`.
+function movesFor(m, list) {
+  const moves = {};
+  for (const [which, around, make] of m.motion ?? []) {
+    const hub = hubOf(list.find((p) => around.test(p.name)));
+    for (const p of list) if (which.test(p.name)) moves[p.index] ??= { hub, move: make(hubOf(p).sub(hub)) };
+  }
+  return moves;
 }
 
 // Turns a model's regex plan into assemble()'s plan of piece indexes. Earlier parts win a shared piece.
