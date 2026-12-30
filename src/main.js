@@ -11,6 +11,8 @@ import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
 import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
 
+sessionStorage.removeItem("shik.retry"); // this script loaded, so index.html can stop retrying
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
 const icon = (id) => {

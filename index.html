@@ -19,6 +19,15 @@
 <script>
   // Before first paint, so the page never flashes the wrong theme. "auto" follows the device.
   { const t = localStorage.getItem("shik.theme") ?? "auto"; document.documentElement.dataset.theme = t === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t; }
+  // For a few seconds after a deploy, some of Cloudflare's servers don't have the new main script yet: try again for
+  // half a minute. main.js clears the count once it runs.
+  addEventListener("error", (e) => {
+    if (e.target.tagName !== "SCRIPT") return;
+    const tries = +sessionStorage.getItem("shik.retry");
+    sessionStorage.setItem("shik.retry", tries < 5 ? tries + 1 : 0);
+    if (tries < 5) return setTimeout(() => location.reload(), 2000 * (tries + 1));
+    document.body.replaceChildren(Object.assign(document.createElement("p"), { role: "alert", textContent: "SHIK didn’t load. Check your connection, then reload the page.", style: "margin:auto; padding:24px" }));
+  }, true);
 </script>
 <style>
   /* One rule carries the look: --signal (orange) marks the part you are looking at. Buttons, sliders and menus stay --ink. */
