@@ -6,6 +6,7 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { spinsOnAxis } from "./motion.js";
 
 const DEG = Math.PI / 180;
 const HIGHLIGHT = new THREE.Color("#ff6a13");
@@ -19,8 +20,6 @@ function geometry({ shape, size: { x, y, z } }) {
     default: return new THREE.BoxGeometry(x, y, z);
   }
 }
-
-const spinsInPlace = (move) => !!move?.turn && !move.at;
 
 // Simple mode: one primitive per part, with faint outlines like a diagram.
 function simpleMesh(p, realistic, spins) {
@@ -164,7 +163,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     group = new THREE.Group();
     nodes = data.parts.map((p) => {
       const node = new THREE.Group();
-      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic, spinsInPlace(moves?.[p.id]?.(1))));
+      node.add(builders?.[p.id]?.(p) ?? simpleMesh(p, realistic, spinsOnAxis(moves?.[p.id]?.(1), p)));
       node.rotation.set(p.rotation.x * DEG, p.rotation.y * DEG, p.rotation.z * DEG);
       node.userData = { part: p, rest: node.quaternion.clone(), base: new THREE.Vector3(p.position.x, p.position.y, p.position.z), dir: new THREE.Vector3(p.explode.x, p.explode.y, p.explode.z) };
       node.traverse((o) => {

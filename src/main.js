@@ -5,6 +5,7 @@ import { makeQuiz, hintOut } from "./quiz.js";
 import { questionText, buildingTitle } from "./text.js";
 import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
+import { motionOf } from "./motion.js";
 import { SCENES, MOTION } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
@@ -140,9 +141,12 @@ let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
-// Re-render the current scene (new mode or new detail), keeping the view, explode and focus.
+let motion = null; // how the scene on screen moves when it runs (a real model's pieces carry their own)
+// Re-render the current scene (new mode or new detail), keeping the view, explode, focus and whether it's running.
 function reload() {
-  viewer.load(scene, builders(), { keepView: true });
+  const on = $("run").ariaPressed === "true";
+  viewer.load(scene, builders(), { keepView: true, motion });
+  setRunning(on);
   viewer.focus(lastFocus, false);
 }
 function renderMode() {
@@ -200,9 +204,10 @@ function show(data, key = null, real = null) {
   $("psearch").value = "";
   $("psearch").placeholder = `Search ${scene.parts.length} parts`;
   filterParts();
-  viewer.load(scene, builders(), { motion: modelBuilders ? null : MOTION[key] });
+  motion = modelBuilders ? null : (MOTION[key] ?? motionOf(scene));
+  viewer.load(scene, builders(), { motion });
   setRunning(false);
-  $("run").hidden = !MOTION[key];
+  $("run").hidden = !motion && !MOTION[key];
   goStep(-1);
 }
 
@@ -310,7 +315,7 @@ function setRunning(on) {
   $("run").ariaPressed = String(on);
 }
 $("run").onclick = () => {
-  if (mode !== "simple" && !MODELS[sceneKey].motion) otherMode(), status("Switched to Simple: this realistic model can't show its inside moving.");
+  if (mode !== "simple" && sceneKey && !MODELS[sceneKey].motion) otherMode(), status("Switched to Simple: this realistic model can't show its inside moving.");
   if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press moves it on a little
   setRunning($("run").ariaPressed !== "true");
 };

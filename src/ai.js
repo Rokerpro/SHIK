@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { SHAPES, sanitizeScene } from "./sanitize.js";
+import { SHAPES, MOVES, sanitizeScene } from "./sanitize.js";
 import { KINDS, MATERIALS, sanitizeDetail } from "./detail.js";
 
 const V = z.object({ x: z.number(), y: z.number(), z: z.number() });
@@ -23,6 +23,7 @@ const Scene = z.object({
     }),
   ),
   tour: z.array(z.object({ title: z.string(), text: z.string(), focus: z.array(z.string()) })),
+  motion: z.array(z.object({ kind: z.enum(MOVES), parts: z.array(z.string()), ends: z.array(z.string()), axis: V, center: V, amount: z.number(), speed: z.number(), start: z.number(), end: z.number() })),
 });
 
 const SYSTEM = `You build 3D exploded-view explainer models of real objects and systems, like a great textbook illustration.
@@ -30,12 +31,24 @@ Model the topic as 12-30 parts made from simple primitives (fewer only if the re
 Show the inside, like a teardown: the components that make it work matter more than the casing, and each gets its own part. For electronics that means the circuit board and, sitting on it, the main chips (processor, memory, storage, power, radios), plus battery, cooling, screen layers, cameras, speakers, motors, antennas and connectors, whichever the real device has.
 A general or ambiguous name means the common modern everyday version (e.g. "mobile" = a modern smartphone).
 Coordinates: y is up, the assembled object is centered at the origin. Use centimeters at real scale when sensible; scale very tiny or huge things so the whole model is 10-100 units across.
-Shapes and what size means: box = {x: width, y: height, z: depth}; cylinder and cone = {x: diameter, y: height, z: unused}, axis along y; sphere = {x: diameter}; torus = {x: ring diameter, y: tube diameter}, ring in the x-y plane. rotation is Euler degrees {x, y, z}; use it to orient parts (e.g. z: 90 lays a cylinder along x).
+Shapes and what size means: box = {x: width, y: height, z: depth}; cylinder and cone = {x: diameter, y: height, z: unused}, axis along y; sphere = {x: diameter}; torus = {x: ring diameter to the middle of the tube, y: tube diameter}, ring in the x-y plane. rotation is Euler degrees {x, y, z}; use it to orient parts (e.g. z: 90 lays a cylinder along x).
 position is where the part sits when assembled. Put parts where they really go (inside the casing, on the board, attached to their neighbors), not floating.
 explode is the offset at full explosion: move each part away along the direction it would come off during disassembly, far enough that it no longer overlaps others (usually 0.5-1.5x the model size). Outer shells move most; inner parts can move less. For flat layered things (phones, tablets, boards), spread the layers along the thin axis, each at its own distance (0.1-0.8x the model size), and lift chips clear of their board. Stand phones and tablets upright with the screen facing +z.
 Colors: realistic but distinguishable, as "#rrggbb". opacity 0.25-0.4 for outer casings or shells that would hide the inside, otherwise 1.
 Each part: a short unique kebab-case id, a plain name, and a 1-3 sentence description of what it does and why it matters.
 tour: 4-8 steps that teach how the thing works or is put together, in a logical order. Each step has a title, 2-4 sentences for a curious beginner, and focus = the ids of the parts that step is about (empty = whole object).
+motion: how the parts move when the reader presses Run. Fill it in when parts of the real thing visibly move as it works (gears, pistons, wheels, pumps, valves, clock hands, muscles, planets); leave it [] when nothing visibly moves (a phone, a bridge). One cycle takes 3 seconds, and turning carries on smoothly from one cycle to the next, so speeds needn't be whole numbers. Spinning cylinders get a stripe so their turning shows; keep gears and wheels as cylinders. Each entry moves its parts together, in the assembled object's coordinates, starting from where you placed them:
+- spin: turn around the line through center along axis, speed turns per cycle, counter-clockwise seen with the axis pointing at you (negative speed = clockwise). Parts away from that line are carried around it.
+- orbit: carried around the same way, but staying upright (a bicycle pedal, a Ferris wheel cabin).
+- swing: rock amount degrees around that line, the same way round as spin, and back.
+- slide: move amount units along axis, and back.
+- pulse: grow by the fraction amount around center, and back (negative = squeeze, -0.15 for a heart chamber).
+- link: a connecting rod. ends = the ids of the two parts it joins; it follows both. Each end must itself move, so give a crank a crank-pin part, placed off the shaft's axis and spinning around that axis.
+swing, slide and pulse start at rest, go out and come back once per repeat, speed = repeats per cycle. start and end (0 to 1) limit that to a share of the repeat, which puts steps in order: atria 0 to 0.4, then ventricles 0.35 to 0.8. Use 0 and 1 for a steady back and forth. They ease in and out as a crank does. A part placed mid-stroke takes two entries: one way from 0 to 0.5, the opposite way from 0.5 to 1.
+A part listed in several entries gets them in order, inner motion first, each measured from where you placed the parts: a planet gear spins on its own center, then the whole carrier spins with it.
+Moving parts must agree with each other. Whatever is fixed to a turning part is listed in the same entry. Meshing gears turn opposite ways, at speeds in inverse ratio to their sizes. A piston on a crank slides twice the crank pin's distance from the shaft's axis, once per turn of the crank; place both at the top or bottom of the stroke, and point axis the way the piston leaves. Draw a pendulum at one end of its swing. Slow fast things down to 0.25-3 turns per cycle, keeping their ratios where you can.
+Fields a kind doesn't use: axis {0,1,0}, center {0,0,0}, amount 0, speed 1, start 0, end 1, ends [].
+When motion isn't empty, the tour step about how it moves ends with "Press Run to see it move."
 Plain text only, no markdown.`;
 
 // Small helper steps (photo topic, search queries, picking a model) don't need the big model.
@@ -91,7 +104,7 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
 // image: optional { type: "image", source } block, e.g. a photo of a textbook diagram to follow.
 export async function generateScene(topic, { apiKey, model, image = null }) {
   const text = `Build a 3D explainer for: ${topic}${image ? "\nThe photo shows a diagram or picture of it: follow its parts, labels and layout where you can." : ""}`;
-  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, content: image ? [image, { type: "text", text }] : text }));
+  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, maxTokens: 24000, content: image ? [image, { type: "text", text }] : text }));
 }
 
 const Topic = z.object({ topic: z.string() });
@@ -125,10 +138,12 @@ Shapes (sizes in the model's units):
 - coil: size = {x: coil diameter, y: length, z: turns}, along y. For springs and screw threads.
 points is [] for shapes other than lathe and pipe. position and rotation (Euler degrees) place each shape inside the part.
 material: steel, dark-steel, aluminum, cast-aluminum, cast-iron, copper, brass, rubber, carbon (carbon fiber), ceramic, paint (glossy, uses color), plastic (uses color), glass (uses color as tint), tissue (living tissue, uses color), glow (lit screens and LEDs, uses color). color "#rrggbb". opacity 1, or 0.3-0.5 for an outer shell that would hide the inside.
+Parts marked turns: true spin around as the model runs: give them something that shows it (spokes, bolts, teeth, a keyway), but nothing that would hit a neighbor on the way around.
 Cover every part id you're given, in the same order.`;
 
 export async function generateDetail(scene, { apiKey, model }) {
-  const parts = scene.parts.map(({ id, name, shape, size, position, rotation, color, opacity }) => ({ id, name, shape, size, position, rotation, color, opacity }));
+  const turning = new Set((scene.motion ?? []).flatMap((m) => (m.kind === "spin" ? m.parts : [])));
+  const parts = scene.parts.map(({ id, name, shape, size, position, rotation, color, opacity }) => ({ id, name, shape, size, position, rotation, color, opacity, ...(turning.has(id) && { turns: true }) }));
   const raw = await askClaude({
     apiKey,
     model,
