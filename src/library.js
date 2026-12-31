@@ -106,7 +106,11 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
 // Pieces come out in the same order every time for the same file, so a saved plan still matches them.
 // Shared models come from strangers: a file may only use data it carries, never fetch other URLs (tracking).
 const offline = new LoadingManager().setURLModifier((u) => (/^(data:|blob:)/.test(u) ? u : "data:,"));
-const load = async (buf) => pieces(normalize((await new GLTFLoader(offline).setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "")).scene));
+const load = async (buf) => {
+  const { scene } = await new GLTFLoader(offline).setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "");
+  scene.traverse((o) => (o.userData = {})); // the loader fills this from the file, and the viewer trusts what it finds here
+  return pieces(normalize(scene));
+};
 function build(list, plan, credit) {
   const { scene, builders } = assemble(list, plan);
   return { scene: { ...scene, credit }, builders, credit };

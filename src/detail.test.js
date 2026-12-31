@@ -33,4 +33,5 @@ test("sanitizeDetail keeps good shapes and cleans hostile or broken ones", () =>
   assert.equal(s.opacity, 1);
   assert.equal(d.case.length, 12);
   assert.deepEqual(sanitizeDetail(null, ids), {});
+  assert.deepEqual(sanitizeDetail(JSON.parse(JSON.stringify(d)), ids), d); // a saved model opens with the detail it was saved with
 });

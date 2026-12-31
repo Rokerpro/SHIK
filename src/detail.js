@@ -10,10 +10,11 @@ const num = (v, d = 0, lim = 1000) => (Number.isFinite(v) ? Math.max(-lim, Math.
 const pos = (v) => ({ x: num(v?.x), y: num(v?.y), z: num(v?.z) });
 const len = (v, d = 1) => Math.max(0.01, num(v, d));
 
-// Untrusted model output -> { partId: [shape] } with every value checked and clamped.
+// Untrusted { parts: [{ id, shapes }] } from Claude, or { partId: [shape] } from a saved model -> { partId: [shape] }
+// with every value checked and clamped.
 export function sanitizeDetail(d, partIds) {
   const out = {};
-  for (const p of Array.isArray(d?.parts) ? d.parts : []) {
+  for (const p of Array.isArray(d?.parts) ? d.parts : Object.entries(d ?? {}).map(([id, shapes]) => ({ id, shapes }))) {
     if (!partIds.has(p?.id) || out[p.id]) continue;
     const shapes = (Array.isArray(p.shapes) ? p.shapes : []).slice(0, MAX_SHAPES).flatMap((s) => {
       if (!KINDS.includes(s?.kind)) return [];
