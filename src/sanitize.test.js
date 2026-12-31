@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sanitizeScene } from "./sanitize.js";
-import { SCENES } from "./scenes/index.js";
+import { readFileSync } from "node:fs";
+import { SCENES, READY } from "./scenes/index.js";
+import { sanitizeDetail } from "./detail.js";
+import { motionOf } from "./motion.js";
 
 // A hand-written scene that changes under sanitize has a typo: bad id, dangling tour focus, bad color...
 for (const [name, scene] of Object.entries(SCENES)) {
@@ -40,3 +43,13 @@ test("a shared scene can't carry huge text or endless lists", () => {
   assert.ok(JSON.stringify(s).length < 10000);
   assert.deepEqual(s.tour[0].focus, ["a"]);
 });
+
+for (const key of Object.keys(READY))
+  test(`ready-made model "${key}" is valid as written, fully detailed, and can run`, () => {
+    const { data, detail } = JSON.parse(readFileSync(new URL(`./scenes/ready/${key}.json`, import.meta.url)));
+    assert.deepEqual(sanitizeScene(data), data);
+    const ids = data.parts.map((p) => p.id);
+    assert.deepEqual(sanitizeDetail(detail, new Set(ids)), detail);
+    assert.deepEqual(Object.keys(detail).sort(), [...ids].sort());
+    assert.ok(motionOf(data));
+  });

@@ -149,7 +149,7 @@
   #summary { color:var(--muted); line-height:1.5; margin:8px 0 16px; }
   .cta { display:grid; grid-template-columns:1fr 132px; gap:12px; } .cta button { min-height:48px; } .cta button:only-child, #tour-start[hidden] + button { grid-column:1/-1; }
   #detail { width:100%; margin-top:12px; }
-  #refine { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:12px; } #refine input { height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); } #undo { margin-top:10px; }
+  #refine { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:12px; } #refine input { height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); } .versions { display:flex; gap:20px; } .versions button { margin-top:10px; }
   .search { display:flex; align-items:center; gap:10px; height:44px; margin:20px 0 14px; padding:0 10px 0 12px; border-radius:10px; background:var(--field); color:var(--muted); } .search:focus-within { outline:2px solid var(--ink); }
   .search input { flex:1; min-width:0; height:100%; border:0; background:none; outline:none; color:var(--ink); }
   #parts { margin:0 -12px; display:grid; gap:1px; }
@@ -205,6 +205,7 @@
   .cards { display:grid; grid-template-columns:190fr 285fr 165fr 270fr 240fr; gap:40px; align-items:end; margin-top:66px; }
   .cards button { display:block; min-width:0; padding:0; border:0; border-radius:4px; background:none; text-align:left; font-weight:400; color:var(--muted); white-space:normal; }
   .cards img { display:block; width:100%; height:auto; transition:transform .25s; } .cards button:hover img { transform:translateY(-6px); }
+  .more { grid-template-columns:repeat(4, 1fr); } .more img { height:240px; object-fit:contain; }
   .cards b { display:block; font:600 22px/1.3 var(--display); letter-spacing:-.02em; color:var(--ink); border-top:1px solid var(--line); margin-top:27px; padding:17px 0 4px; }
   #how { padding-block:80px 110px; }
   #how ol { display:grid; grid-template-columns:repeat(3, 1fr); gap:20px 76px; margin-top:45px; }
@@ -327,6 +328,10 @@
         <button type="button" data-scene="heart"><img src="./thumbs/heart.webp" alt="" loading="lazy">Human heart<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
         <button type="button" data-scene="drone"><img src="./thumbs/drone.webp" alt="" loading="lazy">Quadcopter drone<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
         <button type="button" data-scene="bicycle"><img src="./thumbs/bicycle.webp" alt="" loading="lazy">Bicycle<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" data-scene="steam-engine"><img src="./thumbs/steam-engine.webp" alt="" loading="lazy">Steam engine<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" data-scene="pendulum-clock"><img src="./thumbs/pendulum-clock.webp" alt="" loading="lazy">Pendulum clock<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" data-scene="wind-turbine"><img src="./thumbs/wind-turbine.webp" alt="" loading="lazy">Wind turbine<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" data-scene="moon-phases"><img src="./thumbs/moon-phases.webp" alt="" loading="lazy">Moon phases<svg class="i" aria-hidden="true"><use href="#i-check"/></svg></button>
       </div>
       <div id="saved-box" hidden>
         <h3>Saved by you</h3>
@@ -371,7 +376,7 @@
       <div id="hero-view"><img id="poster" src="./thumbs/engine-exploded.webp" alt="A car engine pulled apart in 3D" width="744" height="831"></div>
     </section>
     <section class="ready" id="models">
-      <h2>Five models, ready to open</h2>
+      <h2>Nine models, ready to open</h2>
       <p>Free to explore. You don’t need an account or a key.</p>
       <div class="cards" id="cards">
         <button type="button" data-scene="laptop"><img src="./thumbs/laptop.webp" alt="" width="688" height="735"><b>Laptop</b><span>16 parts, 7-step tour</span></button>
@@ -379,6 +384,12 @@
         <button type="button" data-scene="heart"><img src="./thumbs/heart.webp" alt="" width="548" height="908"><b>Human heart</b><span>13 parts, 7-step tour</span></button>
         <button type="button" data-scene="drone"><img src="./thumbs/drone.webp" alt="" width="728" height="443"><b>Quadcopter drone</b><span>10 parts, 7-step tour</span></button>
         <button type="button" data-scene="bicycle"><img src="./thumbs/bicycle.webp" alt="" width="819" height="688"><b>Bicycle</b><span>10 parts, 7-step tour</span></button>
+      </div>
+      <div class="cards more">
+        <button type="button" data-scene="steam-engine"><img src="./thumbs/steam-engine.webp" alt="" width="586" height="480" loading="lazy"><b>Steam engine</b><span>30 parts, 7-step tour</span></button>
+        <button type="button" data-scene="pendulum-clock"><img src="./thumbs/pendulum-clock.webp" alt="" width="229" height="480" loading="lazy"><b>Pendulum clock</b><span>30 parts, 7-step tour</span></button>
+        <button type="button" data-scene="wind-turbine"><img src="./thumbs/wind-turbine.webp" alt="" width="220" height="480" loading="lazy"><b>Wind turbine</b><span>30 parts, 8-step tour</span></button>
+        <button type="button" data-scene="moon-phases"><img src="./thumbs/moon-phases.webp" alt="" width="600" height="373" loading="lazy"><b>Moon phases</b><span>30 parts, 7-step tour</span></button>
       </div>
     </section>
     <section id="how">
@@ -452,7 +463,7 @@
           </div>
           <button type="button" id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes a few minutes and is the priciest step on your key.">Add realistic detail</button>
           <form id="refine" hidden><input id="refine-q" type="text" placeholder="Change it: add a cooling fan" aria-label="Describe a change to this model" maxlength="300" autocomplete="off"><button id="refine-go">Change</button></form>
-          <button type="button" id="undo" class="link" hidden>Undo the last change</button>
+          <div class="versions"><button type="button" id="undo" class="link" hidden>Undo the last change</button><button type="button" id="redo" class="link" hidden>Redo the change</button></div>
           <div class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><input id="psearch" type="search" aria-label="Search parts"><kbd>/</kbd></div>
           <ul id="parts"></ul>
           <form id="ask-part" hidden><input id="ask-q" type="text" placeholder="Ask about this part" maxlength="300" autocomplete="off"><button id="ask-go">Ask</button><p id="ask-a" aria-live="polite"></p></form>
@@ -495,7 +506,7 @@
     <form method="dialog">
       <button type="button" class="x ghost icon" id="cancel" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
       <h2 id="settings-title">Add your Anthropic key</h2>
-      <p class="intro">The five ready-made models are free. To build anything else, SHIK asks Claude using your own Anthropic account. One model costs about $0.50 in Realistic mode, less in Simple.</p>
+      <p class="intro">The nine ready-made models are free. To build anything else, SHIK asks Claude using your own Anthropic account. One model costs about $0.50 in Realistic mode, less in Simple.</p>
       <label class="f">API key <span class="keyfield"><input id="key" type="password" autocomplete="off" placeholder="sk-ant-..." autofocus><button type="button" id="reveal" class="ghost icon" aria-label="Show key" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
       <p class="under"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Create a key in the Anthropic Console</a><br>API credits are billed separately from a Claude Pro or Max plan.</p>
       <label class="f">Model

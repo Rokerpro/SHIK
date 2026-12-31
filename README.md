@@ -2,9 +2,9 @@
 
 **Live:** <https://shik.roneshmhr123.workers.dev>
 
-**No login needed:** open the demo and pick any of the five built-in scenes. Signing in with GitHub is only for saving models you build, and building your own topic needs an Anthropic API key.
+**No login needed:** open the demo and pick any of the nine ready-made models. Signing in with GitHub is only for saving models you build, and building your own topic needs an Anthropic API key.
 
-See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Five built-in scenes are free; type any other topic to generate one with your own Claude API key.
+See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Nine ready-made models are free; type any other topic to generate one with your own Claude API key.
 
 ![Typing "gpu" into SHIK, the build running at 16x speed, then the finished 3D graphics card being pulled apart, turned and explained in the guided tour](docs/demo.webp)
 
@@ -20,10 +20,10 @@ npm test
 
 ## Features
 
-- **Five built-in scenes:** laptop, car engine, human heart, quadcopter drone and bicycle. They're free and need no key.
+- **Nine ready-made models:** laptop, car engine, human heart, quadcopter drone, bicycle, steam engine, pendulum clock, wind turbine and Moon phases. They're free and need no key. Claude built the last four with SHIK's own prompts, and their text was fact-checked.
 - **Explore the parts:** rotate the model, pull it apart with a slider, search for or click a part to read about it, or take the guided tour.
 - **Build any topic:** type it, or photograph a textbook diagram or object, and Claude builds the scene with your Anthropic API key.
-- **Simple and Realistic modes:** Realistic shows four of the built-in scenes as labeled real 3D models; the laptop is hand-built. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
+- **Simple and Realistic modes:** Realistic shows four of the ready-made models as labeled real 3D models; the laptop is hand-built, and Claude drew the detail of the other four. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
 - **Run it:** press Run (or `R`) to watch the heart beat, the drone's propellers spin, the bicycle's pedals drive its wheels, and the Simple engine's pistons turn the crankshaft. Topics you build can run too, when the real thing has parts that move.
 - **Change a model you built:** type a request such as "add a turbocharger". Claude sends back only what changes, so it costs less than a new build. The version before it is kept, and Undo goes back to it.
 - **Ask about a part:** select a part, type a question, and Claude answers in a few sentences with your key and lights up the other parts it mentions.
