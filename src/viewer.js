@@ -226,7 +226,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
           m.emissiveIntensity = lit ? 0.35 : glowI;
         }
         m.opacity = on ? m.userData.baseOpacity : Math.min(m.userData.baseOpacity, 0.12);
-        m.transparent = m.opacity < 1;
+        if (m.transparent !== m.opacity < 1) (m.transparent = m.opacity < 1), (m.needsUpdate = true); // three draws a solid material solid until told it changed
         m.depthWrite = m.opacity >= 1;
       }
     }
