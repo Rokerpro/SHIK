@@ -185,7 +185,7 @@ function renderTour() {
 // A real model (from the library) has its own meshes and no simple version.
 let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
-let genRec = null; // { rec, id? } of the generated diagram on screen, for "Add realistic detail"
+let genRec = null; // the generated diagram on screen: { rec, id?, prev?, opened? } = its record, its id if saved, the version before the last change, and whether it was opened from a link
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
 let motion = null; // how the scene on screen moves when it runs (a real model's pieces carry their own)
 // Re-render the current scene (new mode or new detail), keeping the view, explode, focus and whether it's running.
@@ -218,7 +218,7 @@ function show(data, key = null, real = null) {
   sceneKey = key;
   modelBuilders = real?.builders ?? null;
   genBuilders = genRec = null;
-  $("detail").hidden = true;
+  $("detail").hidden = $("refine").hidden = $("undo").hidden = true;
   $("mode").hidden = $("m-mode").hidden = !!real && !key;
   const c = real?.credit;
   $("credit").hidden = !c;
@@ -255,6 +255,16 @@ function show(data, key = null, real = null) {
   setRunning(false);
   $("run").hidden = !motion && !MOTION[key];
   goStep(-1);
+}
+
+// A generated diagram (g as in genRec), with its realistic detail if it has some.
+function showBuilt(g, buildDetail) {
+  show(g.rec.data);
+  genRec = g;
+  if (g.rec.detail) (genBuilders = buildDetail(g.rec.detail)), reload();
+  $("detail").hidden = !!g.rec.detail || !!g.opened; // adding detail replaces the saved copy, which would break a link already shared
+  $("refine").hidden = false;
+  $("undo").hidden = !g.prev;
 }
 
 $("explode").oninput = (e) => setExplode(+e.target.value);
@@ -683,23 +693,12 @@ $("gen").onsubmit = async (e) => {
     }
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
-    show(data, null, real);
+    const g = { rec: { title: data.title, data, ...real?.saved, ...(detail && { detail }) } };
+    real ? show(data, null, real) : showBuilt(g, buildDetail);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
-    const rec = { title: scene.title, data: scene, ...real?.saved, ...(detail && { detail }) };
-    if (detail) (genBuilders = buildDetail(detail)), reload();
-    else if (!real) (genRec = { rec }), ($("detail").hidden = false);
-    if (hasBackend && !(await signedIn())) note = "Sign in to save this model and get a share link.";
-    else if (hasBackend)
-      try {
-        const id = await saveModel(rec);
-        if (genRec?.rec === rec) genRec.id = id;
-        history.replaceState(null, "", `#m/${id}`); // the share link
-        renderSaved();
-      } catch (err) {
-        console.error(err);
-        note ||= `Couldn't save this model (${err.message})`;
-      }
+    note = (await saveBuilt(g)) || note;
+    if (g.id) history.replaceState(null, "", `#m/${g.id}`); // the share link
     if (!real && !detail && mode === "realistic") note = `Couldn't add the realistic detail: press Add realistic detail to retry. ${note}`;
     status(`${costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
@@ -712,6 +711,20 @@ $("gen").onsubmit = async (e) => {
     $("go").textContent = "Build in 3D";
   }
 };
+
+// Saves a generated model to the user's account and sets g.id. Returns what to tell them if it wasn't saved.
+async function saveBuilt(g) {
+  if (!hasBackend) return "";
+  if (!(await signedIn())) return "Sign in to save this model and get a share link.";
+  try {
+    g.id = await saveModel(g.rec);
+    renderSaved();
+    return "";
+  } catch (err) {
+    console.error(err);
+    return `Couldn't save this model (${err.message})`;
+  }
+}
 
 const costNote = (usd) => `Cost ${usd < 0.01 ? "under $0.01" : `about $${usd.toFixed(2)}`} on your key.`;
 
@@ -740,7 +753,7 @@ $("detail").onclick = async () => {
         // shortcut: the server has no update, so save a new copy and drop the old one (its link changes)
         const old = g.id;
         g.id = await saveModel(g.rec);
-        if (old) deleteModel(old).catch(console.error);
+        if (old) await deleteModel(old).catch(console.error);
         if (n === shown) history.replaceState(null, "", `#m/${g.id}`);
         renderSaved();
       } catch (err) {
@@ -754,6 +767,63 @@ $("detail").onclick = async () => {
   } finally {
     busy = $("go").disabled = $("detail").disabled = false;
   }
+};
+
+// Change the diagram on screen: "add a turbocharger". The version before it stays saved, and Undo goes back to it.
+$("refine").onsubmit = async (e) => {
+  e.preventDefault();
+  const request = $("refine-q").value.trim();
+  if (!request || busy || !genRec) return;
+  const apiKey = await getSecret(KEY).catch(() => null);
+  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  const prev = genRec;
+  const { data: old, detail } = prev.rec;
+  const n = shown;
+  const buttons = [$("go"), $("detail"), $("refine-go"), $("undo")];
+  busy = true;
+  buttons.forEach((b) => (b.disabled = true));
+  status("Changing the model… this can take a minute or two", "busy");
+  try {
+    const [ai, { buildDetail }] = await Promise.all([import("./ai.js"), import("./realistic/generated.js")]);
+    const model = localStorage.getItem(MODEL) ?? "claude-opus-5-6";
+    ai.spend.usd = 0;
+    const { scene: data, note } = await ai.refineScene(old, request, { apiKey, model });
+    if (JSON.stringify(data) === JSON.stringify(old)) return status(`${note || "Nothing changed."} ${costNote(ai.spend.usd)}`, "err");
+    const changed = ai.changedParts(old, data);
+    const rec = { title: `${data.title} (${request.slice(0, 60)})`, data }; // the request tells the versions apart in the saved list
+    let plain = false;
+    if (detail) {
+      status("Adding realistic detail to what changed…", "busy");
+      const more = changed.length ? await ai.generateDetail(data, { apiKey, model, only: changed }).catch((err) => (console.error(err), (plain = true), {})) : {};
+      rec.detail = { ...Object.fromEntries(data.parts.filter((p) => detail[p.id] && !changed.includes(p.id)).map((p) => [p.id, detail[p.id]])), ...more };
+    }
+    const g = { rec, prev };
+    if (n === shown) {
+      history.replaceState(null, "", location.pathname); // until it's saved: the old link shows the old version
+      showBuilt(g, buildDetail);
+      $("refine").reset();
+      viewer.focus((lastFocus = changed.slice(0, 4))); // point out what's new
+    }
+    const at = shown;
+    const unsaved = await saveBuilt(g);
+    if (g.id && n < at && at === shown) history.replaceState(null, "", `#m/${g.id}`);
+    status([note, costNote(ai.spend.usd), plain && "The changed parts have no realistic detail, because that step failed.", unsaved].filter(Boolean).join(" "), plain || unsaved.startsWith("Couldn't") ? "err" : "");
+  } catch (err) {
+    console.error(err);
+    status(`Couldn't change the model (${err.message})`, "err");
+  } finally {
+    busy = false;
+    buttons.forEach((b) => (b.disabled = false));
+  }
+};
+$("undo").onclick = async () => {
+  const g = genRec.prev;
+  const n = shown;
+  const { buildDetail } = await import("./realistic/generated.js");
+  if (n !== shown) return;
+  showBuilt(g, buildDetail);
+  history.replaceState(null, "", g.id ? `#m/${g.id}` : location.pathname);
+  status("Back to the version before the change.");
 };
 
 $("examples").onclick = (e) => {
@@ -798,8 +868,12 @@ async function openSaved(id) {
     if (n !== shown) return; // the user opened something else meanwhile
     history.replaceState(null, "", `#m/${id}`);
     markChip(null);
-    show(real?.scene ?? rec.data, null, real);
-    if (!real && rec.detail) (genBuilders = buildDetail(sanitizeDetail(rec.detail, new Set(scene.parts.map((p) => p.id))))), reload();
+    if (real) show(real.scene, null, real);
+    else {
+      const data = sanitizeScene(rec.data);
+      const detail = rec.detail && sanitizeDetail(rec.detail, new Set(data.parts.map((p) => p.id)));
+      showBuilt({ rec: { title: rec.title, data, ...(detail && { detail }) }, id, opened: true }, buildDetail);
+    }
     status("");
   } catch (e) {
     console.error(e);

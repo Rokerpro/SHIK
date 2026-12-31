@@ -5,7 +5,8 @@ export const MOVES = ["spin", "orbit", "swing", "slide", "pulse", "link"];
 const num = (v, d = 0, lim = 1000) => (Number.isFinite(v) ? Math.max(-lim, Math.min(lim, v)) : d);
 const vec = (v, d = 0) => ({ x: num(v?.x, d), y: num(v?.y, d), z: num(v?.z, d) });
 const size = (v) => ({ x: Math.max(0.01, num(v?.x, 1)), y: Math.max(0.01, num(v?.y, 1)), z: Math.max(0.01, num(v?.z, 1)) });
-const str = (v, d = "") => (typeof v === "string" ? v : d);
+// Lengths are capped because a scene can come from someone else's share link, and questions about it are billed to the reader's key.
+const str = (v, max, d = "") => (typeof v === "string" ? v.slice(0, max) : d);
 
 const MOST = { swing: 180, slide: 1000, pulse: 0.9 }; // the largest `amount` of each kind
 function sanitizeMotion(list, ids) {
@@ -37,13 +38,13 @@ export function sanitizeScene(s) {
   if (!s || !Array.isArray(s.parts) || s.parts.length === 0) throw new Error("The model returned no parts.");
   const seen = new Set();
   const parts = s.parts.slice(0, 80).map((p, i) => {
-    let id = str(p?.id) || `part-${i}`;
+    let id = str(p?.id, 64) || `part-${i}`;
     if (seen.has(id)) id = `${id}-${i}`;
     seen.add(id);
     return {
       id,
-      name: str(p?.name, "Part"),
-      description: str(p?.description),
+      name: str(p?.name, 120, "Part"),
+      description: str(p?.description, 1000),
       shape: SHAPES.includes(p?.shape) ? p.shape : "box",
       size: size(p?.size),
       position: vec(p?.position),
@@ -54,10 +55,10 @@ export function sanitizeScene(s) {
     };
   });
   const tour = (Array.isArray(s.tour) ? s.tour : []).slice(0, 12).map((t) => ({
-    title: str(t?.title),
-    text: str(t?.text),
-    focus: (Array.isArray(t?.focus) ? t.focus : []).filter((id) => seen.has(id)),
+    title: str(t?.title, 200),
+    text: str(t?.text, 2000),
+    focus: [...new Set(Array.isArray(t?.focus) ? t.focus : [])].filter((id) => seen.has(id)),
   }));
   const motion = sanitizeMotion(s.motion, seen);
-  return { title: str(s.title, "Untitled"), summary: str(s.summary), parts, tour, ...(motion.length && { motion }) };
+  return { title: str(s.title, 200, "Untitled"), summary: str(s.summary, 1000), parts, tour, ...(motion.length && { motion }) };
 }

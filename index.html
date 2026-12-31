@@ -149,6 +149,7 @@
   #summary { color:var(--muted); line-height:1.5; margin:8px 0 16px; }
   .cta { display:grid; grid-template-columns:1fr 132px; gap:12px; } .cta button { min-height:48px; } .cta button:only-child, #tour-start[hidden] + button { grid-column:1/-1; }
   #detail { width:100%; margin-top:12px; }
+  #refine { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:12px; } #refine input { height:44px; padding:0 14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--ink); } #undo { margin-top:10px; }
   .search { display:flex; align-items:center; gap:10px; height:44px; margin:20px 0 14px; padding:0 10px 0 12px; border-radius:10px; background:var(--field); color:var(--muted); } .search:focus-within { outline:2px solid var(--ink); }
   .search input { flex:1; min-width:0; height:100%; border:0; background:none; outline:none; color:var(--ink); }
   #parts { margin:0 -12px; display:grid; gap:1px; }
@@ -450,6 +451,8 @@
             <button type="button" id="quiz-btn"><svg class="i" aria-hidden="true"><use href="#i-quiz"/></svg>Quiz me</button>
           </div>
           <button type="button" id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes a few minutes and is the priciest step on your key.">Add realistic detail</button>
+          <form id="refine" hidden><input id="refine-q" type="text" placeholder="Change it: add a cooling fan" aria-label="Describe a change to this model" maxlength="300" autocomplete="off"><button id="refine-go">Change</button></form>
+          <button type="button" id="undo" class="link" hidden>Undo the last change</button>
           <div class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><input id="psearch" type="search" aria-label="Search parts"><kbd>/</kbd></div>
           <ul id="parts"></ul>
           <form id="ask-part" hidden><input id="ask-q" type="text" placeholder="Ask about this part" maxlength="300" autocomplete="off"><button id="ask-go">Ask</button><p id="ask-a" aria-live="polite"></p></form>

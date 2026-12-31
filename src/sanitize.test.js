@@ -32,3 +32,11 @@ test("sanitize cleans hostile or broken model output", () => {
   assert.deepEqual(s.tour[0].focus, ["a"]);
   assert.equal(s.title, "Untitled");
 });
+
+test("a shared scene can't carry huge text or endless lists", () => {
+  const long = "x".repeat(1e5);
+  const part = (id) => ({ id, name: long, description: long });
+  const s = sanitizeScene({ title: long, summary: long, parts: [part("a"), part(long)], tour: [{ title: long, text: long, focus: Array(1e5).fill("a") }] });
+  assert.ok(JSON.stringify(s).length < 10000);
+  assert.deepEqual(s.tour[0].focus, ["a"]);
+});
