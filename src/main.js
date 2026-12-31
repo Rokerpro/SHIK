@@ -83,12 +83,56 @@ const markChip = (key) =>
   });
 
 function markPart(id) {
-  document.querySelectorAll("#parts button").forEach((b) => {
+  document.querySelectorAll("#parts li > button").forEach((b) => {
     b.classList.toggle("on", b.dataset.id === id);
     b.ariaPressed = String(b.dataset.id === id);
-    if (b.dataset.id === id) b.scrollIntoView({ block: "nearest" });
+    if (b.dataset.id === id) placeAsk(b), b.parentNode.scrollIntoView({ block: "nearest" });
   });
+  if (!id) placeAsk(null);
 }
+
+// The question box sits under the selected part. It's one form that moves, so keep hold of it while it's off the page.
+const ask = $("ask-part");
+const [askText, askGo, askOut] = [$("ask-q"), $("ask-go"), $("ask-a")];
+let asked = 0; // counts questions and part changes, so a late answer can't land under another part
+function placeAsk(b) {
+  if (b && ask.parentNode === b.parentNode) return;
+  asked++;
+  ask.remove();
+  ask.reset();
+  askOut.textContent = "";
+  askGo.disabled = false;
+  if (!b) return;
+  askText.ariaLabel = `Ask about: ${b.firstChild.textContent}`;
+  ask.hidden = false;
+  b.after(ask);
+}
+ask.onsubmit = async (e) => {
+  e.preventDefault();
+  const question = askText.value.trim();
+  const part = scene.parts.find((p) => p.id === ask.previousElementSibling.dataset.id);
+  if (!question || askGo.disabled) return;
+  const n = ++asked;
+  askGo.disabled = true;
+  try {
+    const apiKey = await getSecret(KEY).catch(() => null);
+    if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+    askOut.textContent = "Thinking…";
+    const ai = await import("./ai.js"); // SDK loads only when needed
+    if (n !== asked) return;
+    const before = ai.spend.usd; // shortcut: off if realistic detail finishes in between; have askClaude return its cost if that matters
+    const { answer, parts } = await ai.askAboutPart(scene, part, question, { apiKey, model: localStorage.getItem(MODEL) ?? "claude-opus-5-6" });
+    if (n !== asked) return;
+    askOut.replaceChildren(answer, el("span", costNote(ai.spend.usd - before)));
+    viewer.focus((lastFocus = [part.id, ...parts]));
+    ask.scrollIntoView({ block: "nearest" });
+  } catch (err) {
+    console.error(err);
+    if (n === asked) (askOut.textContent = ""), status(err.message, "err");
+  } finally {
+    if (n === asked) askGo.disabled = false;
+  }
+};
 
 function select(part) {
   step = -1;
@@ -266,7 +310,7 @@ function placeCallouts() {
 // --- Part search ---
 function filterParts() {
   const q = $("psearch").value.trim().toLowerCase();
-  const buttons = [...document.querySelectorAll("#parts button")];
+  const buttons = [...document.querySelectorAll("#parts li > button")];
   let n = 0;
   for (const b of buttons) {
     const hit = !q || b.textContent.toLowerCase().includes(q);
@@ -669,7 +713,7 @@ $("gen").onsubmit = async (e) => {
   }
 };
 
-const costNote = (usd) => `Cost about ${usd < 0.01 ? "under $0.01" : `$${usd.toFixed(2)}`} on your key.`;
+const costNote = (usd) => `Cost ${usd < 0.01 ? "under $0.01" : `about $${usd.toFixed(2)}`} on your key.`;
 
 // On request, Claude swaps each simple shape of the diagram on screen for realistic detail.
 $("detail").onclick = async () => {

@@ -152,11 +152,13 @@
   .search { display:flex; align-items:center; gap:10px; height:44px; margin:20px 0 14px; padding:0 10px 0 12px; border-radius:10px; background:var(--field); color:var(--muted); } .search:focus-within { outline:2px solid var(--ink); }
   .search input { flex:1; min-width:0; height:100%; border:0; background:none; outline:none; color:var(--ink); }
   #parts { margin:0 -12px; display:grid; gap:1px; }
-  #parts button { width:100%; min-height:40px; padding:8px 12px; border:0; background:none; font-weight:400; display:block; text-align:left; white-space:normal; position:relative; }
-  #parts button:hover { background:var(--field); }
+  #parts li > button { width:100%; min-height:40px; padding:8px 12px; border:0; background:none; font-weight:400; display:block; text-align:left; white-space:normal; position:relative; }
+  #parts li > button:hover { background:var(--field); }
   #parts small { display:none; font-size:14px; line-height:1.5; font-weight:400; margin-top:3px; }
   #parts .on, #parts .on:hover { background:var(--tint); font-weight:600; padding:8px 20px 14px 32px; } #parts .on small { display:block; }
   #parts .on::before { content:""; position:absolute; left:12px; top:15px; width:10px; height:10px; border-radius:50%; background:var(--signal); }
+  #parts .on { border-radius:10px 10px 0 0; } #ask-part { border-radius:0 0 10px 10px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:0 20px 14px 32px; background:var(--tint); } #ask-part input { height:40px; padding:0 12px; border:1px solid var(--line); border-radius:9px; background:var(--panel); color:var(--ink); } #ask-part button { min-height:40px; font-size:14px; }
+  #ask-a { grid-column:1/-1; margin:4px 0 0; font-size:14px; line-height:1.5; } #ask-a:empty { display:none; } #ask-a span { display:block; margin-top:4px; color:var(--muted); font-size:13px; }
   #pcount, #credit { font-size:13px; color:var(--muted); margin-top:14px; } #pcount:empty { display:none; }
 
   /* Tour: a numbered path */
@@ -285,7 +287,7 @@
     aside { border:0; border-radius:20px 20px 0 0; box-shadow:var(--shadow); height:45dvh; grid-template:20px minmax(0,1fr) / minmax(0,1fr); overflow:hidden; } aside[data-pane="tour"], aside[data-pane="quiz"] { height:auto; max-height:56dvh; } aside.tall, aside.tall[data-pane] { height:82dvh; max-height:none; }
     #handle { display:grid; place-items:center; min-height:0; height:20px; padding:0; border:0; background:none; width:100%; } #handle::before { content:""; width:40px; height:4px; border-radius:2px; background:var(--line); }
     .body { padding:8px 20px 20px; } .foot { padding:0 20px 20px; border:0; } .foot button { min-height:52px; font-size:16px; } .foot.tips { display:none; }
-    .pane h2 { font-size:25px; } #summary { font-size:15px; margin:6px 0 14px; } .search { margin:14px 0 8px; height:46px; } .search kbd, #q-opts kbd { display:none; } #parts button { min-height:44px; padding-block:10px; font-size:16px; } #parts .on::before { top:17px; }
+    .pane h2 { font-size:25px; } #summary { font-size:15px; margin:6px 0 14px; } .search { margin:14px 0 8px; height:46px; } .search kbd, #q-opts kbd { display:none; } #parts li > button { min-height:44px; padding-block:10px; font-size:16px; } #parts .on::before { top:17px; }
     .cta { grid-template-columns:1fr 130px; } .cta button { min-height:50px; font-size:16px; }
     #controls { bottom:12px; width:calc(100% - 24px); height:56px; padding:0 18px 0 6px; border-radius:14px; } .explode span, #mode { display:none; } aside[data-pane="quiz"] { max-height:62dvh; } #stage:has(+ aside[data-pane="quiz"]) #controls { display:none; } .tools { display:none; }
     #tour .panehead, #quiz .panehead { margin:0; } #tour h2, #quiz h2, #quiz .segs { display:none; } #tour .body { display:flex; flex-direction:column; } #t-segs { display:flex; order:-1; margin:4px 0 8px; } #t-segs i { height:5px; } #t-count { display:block; } #tour .panehead button, #quiz .panehead button { margin-left:auto; }
@@ -450,6 +452,7 @@
           <button type="button" id="detail" hidden title="Claude replaces each simple shape with realistic detail. Takes a few minutes and is the priciest step on your key.">Add realistic detail</button>
           <div class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg><input id="psearch" type="search" aria-label="Search parts"><kbd>/</kbd></div>
           <ul id="parts"></ul>
+          <form id="ask-part" hidden><input id="ask-q" type="text" placeholder="Ask about this part" maxlength="300" autocomplete="off"><button id="ask-go">Ask</button><p id="ask-a" aria-live="polite"></p></form>
           <p id="pcount" aria-live="polite"></p>
           <p id="info" class="sr" aria-live="polite"></p>
           <p id="credit" hidden></p>

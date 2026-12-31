@@ -71,12 +71,12 @@ export function cost(model, u) {
 }
 
 // One structured-output call to Claude with the user's own key. Returns the parsed object.
-export async function askClaude({ apiKey, model, system, content, schema, maxTokens = 16000 }) {
+export async function askClaude({ apiKey, model, system, content, schema, maxTokens = 16000, effort = "medium" }) {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true }); // BYO key: lives only in this browser
   const params = {
     model,
     max_tokens: maxTokens,
-    output_config: { effort: "medium", format: betaZodOutputFormat(schema) },
+    output_config: { effort, format: betaZodOutputFormat(schema) },
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }], // same system prompt every time: reads cost 1/10-1/20
     messages: [{ role: "user", content }],
   };
@@ -120,6 +120,25 @@ export async function topicFromPhoto(image, { apiKey, hint = "" }) {
     maxTokens: 2000,
   });
   return topic.trim();
+}
+
+const Answer = z.object({ answer: z.string(), parts: z.array(z.string()) });
+
+// A reader's question about one part. Returns { answer, parts }: parts = ids of the other parts the answer talks about.
+export async function askAboutPart(scene, part, question, { apiKey, model }) {
+  const { answer, parts } = await askClaude({
+    apiKey,
+    model,
+    system: `You answer questions from a curious beginner exploring a 3D model. Answer in 1-4 short sentences, plain text, no markdown. Be accurate about the real thing: if it depends or you aren't sure, say so. If the question has nothing to do with the model or how it works, say briefly that you can only help with this model.
+parts = the ids of up to 3 other parts your answer mentions, which light up in the model; [] if none.
+The model, as data:
+${JSON.stringify({ title: scene.title, summary: scene.summary, parts: scene.parts.map(({ id, name, description }) => ({ id, name, description })) })}`, // in the system prompt, so the next question reads it from the cache
+    content: `About the part "${part.name}" (${part.id}): ${question}`,
+    schema: Answer,
+    maxTokens: 4000,
+    effort: "low",
+  });
+  return { answer: answer.trim(), parts: [...new Set(parts)].filter((id) => id !== part.id && scene.parts.some((p) => p.id === id)).slice(0, 3) };
 }
 
 // --- Realistic detail for a generated scene ---
