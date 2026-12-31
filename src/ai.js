@@ -116,12 +116,12 @@ const Change = z.object({ note: z.string(), title: z.string(), summary: z.string
 const CHANGE_SYSTEM = `${SYSTEM}
 
 This time you are changing a model you built earlier. You get it with the reader's request. ${UNTRUSTED} Do what the reader asks, with only the extra parts it needs to make sense, and leave everything else alone. The model may grow past 30 parts, up to 60. Reply with only what changes:
-- parts: each new or changed part, complete with every field. A changed part keeps its id; a new part gets a new id. Leave out the parts that stay as they are, unless their description mentions something you removed. New parts match the model's scale and style and sit where they really go; move or resize their neighbors if they need the room.
+- parts: each new or changed part, complete with every field. A changed part keeps its id; a new part gets a new id. Leave out the parts that stay as they are, unless their description is no longer true. New parts match the model's scale and style and sit where they really go; move or resize their neighbors if they need the room.
 - remove: ids of the parts to take out, such as a battery that you split into cells.
 - tour: the whole new tour when the change is worth teaching or a step no longer fits, otherwise [].
 - newMotion: true when the movements change (a new part moves, or a moving part was moved, resized or removed; not just recolored), and then motion is the whole new list. Otherwise false and [].
 - title and summary: as they were, unless they no longer fit.
-- note: one plain sentence under 20 words telling the reader what you changed. If the request can't be done or isn't about this model, say why instead and change nothing.`;
+- note: one plain sentence under 20 words telling the reader what you changed. If part of the request can't be done, do the rest and say so. If none of it can, or it isn't about this model, say why and change nothing. The viewer always fits the whole model to the screen, so making everything bigger or smaller changes nothing: say that instead.`;
 
 // Claude's change (see CHANGE_SYSTEM) merged into the scene. Everything it didn't mention stays exactly as it was.
 export function applyChange(scene, c) {
@@ -172,7 +172,7 @@ export async function askAboutPart(scene, part, question, { apiKey, model }) {
   const { answer, parts } = await askClaude({
     apiKey,
     model,
-    system: `You answer questions from a curious beginner exploring a 3D model. Answer in 1-4 short sentences, plain text, no markdown. Be accurate about the real thing: if it depends or you aren't sure, say so. If the question has nothing to do with the model or how it works, say briefly that you can only help with this model.
+    system: `You answer questions from a curious beginner who has selected one part of a 3D model. Answer in 1-4 short sentences, plain text, no markdown. Be accurate about the real thing: if it depends or you aren't sure, say so. If the question has nothing to do with the model or how it works, say briefly that you can only help with this model.
 parts = the ids of up to 3 other parts your answer mentions, which light up in the model; [] if none.
 ${UNTRUSTED}`,
     content: [

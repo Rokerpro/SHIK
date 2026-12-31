@@ -6,6 +6,7 @@ import { questionText, buildingTitle } from "./text.js";
 import { getSecret, setSecret } from "./vault.js";
 import { sanitizeScene } from "./sanitize.js";
 import { motionOf } from "./motion.js";
+import { keepUnsaved, takeUnsaved } from "./unsaved.js";
 import { SCENES, MOTION } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
@@ -187,6 +188,7 @@ let modelBuilders = null;
 let genBuilders = null; // Claude's realistic detail for a generated scene
 let genRec = null; // the generated diagram on screen: { rec, id?, prev?, opened? } = its record, its id if saved, the version before the last change, and whether it was opened from a link
 const builders = () => modelBuilders ?? (mode === "realistic" ? (REALISTIC[sceneKey] ?? genBuilders ?? {}) : null);
+let built = null; // like genRec, but also for a real model from the library: what's lost if this page goes away before built.id is set
 let motion = null; // how the scene on screen moves when it runs (a real model's pieces carry their own)
 // Re-render the current scene (new mode or new detail), keeping the view, explode, focus and whether it's running.
 function reload() {
@@ -217,7 +219,7 @@ function show(data, key = null, real = null) {
   shown++;
   sceneKey = key;
   modelBuilders = real?.builders ?? null;
-  genBuilders = genRec = null;
+  genBuilders = genRec = built = null;
   $("detail").hidden = $("refine").hidden = $("undo").hidden = true;
   $("mode").hidden = $("m-mode").hidden = !!real && !key;
   const c = real?.credit;
@@ -260,7 +262,7 @@ function show(data, key = null, real = null) {
 // A generated diagram (g as in genRec), with its realistic detail if it has some.
 function showBuilt(g, buildDetail) {
   show(g.rec.data);
-  genRec = g;
+  genRec = built = g;
   if (g.rec.detail) (genBuilders = buildDetail(g.rec.detail)), reload();
   $("detail").hidden = !!g.rec.detail || !!g.opened; // adding detail replaces the saved copy, which would break a link already shared
   $("refine").hidden = false;
@@ -694,7 +696,8 @@ $("gen").onsubmit = async (e) => {
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
     const g = { rec: { title: data.title, data, ...real?.saved, ...(detail && { detail }) } };
-    real ? show(data, null, real) : showBuilt(g, buildDetail);
+    if (real) show(data, null, real), (built = g);
+    else showBuilt(g, buildDetail);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
     let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
     note = (await saveBuilt(g)) || note;
@@ -855,6 +858,17 @@ async function renderSaved() {
   );
 }
 
+// Puts a stored model on screen, unless something newer than show() number n got there first.
+async function present(g, n) {
+  const real = g.rec.glb ? await (await import("./library.js")).savedScene(g.rec) : null;
+  const { buildDetail } = await import("./realistic/generated.js");
+  if (n !== shown) return false;
+  markChip(null);
+  if (real) show(real.scene, null, real), (built = g);
+  else showBuilt(g, buildDetail);
+  return true;
+}
+
 // Open a saved model: one of the user's, or anyone's through a share link (#m/<id>).
 async function openSaved(id) {
   if (busy) return;
@@ -863,17 +877,15 @@ async function openSaved(id) {
   try {
     status("Opening the model…", "busy");
     const rec = await getModel(id); // from the server, so possibly someone else's: checked like Claude's output
-    const real = rec.glb ? await (await import("./library.js")).savedScene(rec) : null;
-    const [{ buildDetail }, { sanitizeDetail }] = await Promise.all([import("./realistic/generated.js"), import("./detail.js")]);
-    if (n !== shown) return; // the user opened something else meanwhile
-    history.replaceState(null, "", `#m/${id}`);
-    markChip(null);
-    if (real) show(real.scene, null, real);
-    else {
+    const { sanitizeDetail } = await import("./detail.js");
+    let g = { rec, id };
+    if (!rec.glb) {
       const data = sanitizeScene(rec.data);
       const detail = rec.detail && sanitizeDetail(rec.detail, new Set(data.parts.map((p) => p.id)));
-      showBuilt({ rec: { title: rec.title, data, ...(detail && { detail }) }, id, opened: true }, buildDetail);
+      g = { rec: { title: rec.title, data, ...(detail && { detail }) }, id, opened: true };
     }
+    if (!(await present(g, n))) return; // the user opened something else meanwhile
+    history.replaceState(null, "", `#m/${id}`);
     status("");
   } catch (e) {
     console.error(e);
@@ -894,9 +906,17 @@ function showAuth(kind) {
   $("auth").querySelector(".providers button:not([hidden])")?.focus();
 }
 let returnTo = ""; // the scene to go back to after signing in
-document.querySelector(".providers").onclick = (e) => {
+document.querySelector(".providers").onclick = async (e) => {
   const b = e.target.closest("button[data-provider]");
-  if (b) signIn(b.dataset.provider, returnTo);
+  if (!b) return;
+  if (built && !built.id)
+    try {
+      await keepUnsaved(built);
+    } catch (err) {
+      console.error(err);
+      if (!confirm("This browser can't keep your unsaved model while you sign in, so you'd lose it. Sign in anyway?")) return;
+    }
+  signIn(b.dataset.provider, returnTo);
 };
 async function renderAccount() {
   if (!hasBackend) return;
@@ -929,6 +949,11 @@ function fromHash() {
   stopAnim();
   markChip(null);
   if ((key === "signin" || key === "signup") && hasBackend) return showAuth(key);
+  if (!key && built && !built.id && document.body.dataset.view === "auth") {
+    view("app"); // back from the sign-in page without signing in: the unsaved model is still there
+    $("models-label").textContent = scene.title;
+    return;
+  }
   openLanding(); // no scene in the link
 }
 
@@ -980,9 +1005,13 @@ async function openBuiltin(key) {
 addEventListener("hashchange", fromHash);
 (async () => {
   const back = hasBackend && (await finishSignIn((name, n) => confirm(`Move the ${n} model${n > 1 ? "s" : ""} saved in this browser into ${name}'s account?`)));
-  fromHash();
-  if (back?.error) status(back.error, "err");
-  else if (back) status("Signed in. Your models are saved to your account.");
+  const kept = await takeUnsaved().catch((e) => (console.error(e), null));
+  const restored = kept && (await present(kept, shown).catch((e) => (console.error(e), false)));
+  if (!restored) fromHash();
+  const problem = restored && !back?.error && (await signedIn()) ? await saveBuilt(kept) : "";
+  if (kept?.id && built === kept) history.replaceState(null, "", `#m/${kept.id}`);
+  if (back?.error || problem) status(back?.error || problem, "err");
+  else if (back) status(kept?.id ? "Signed in, and your model is saved to your account." : "Signed in. Your models are saved to your account.");
   renderAccount();
   renderSaved();
   if (hasBackend) {

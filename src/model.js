@@ -114,7 +114,7 @@ export function assemble(list, plan, { otherName = "Other pieces", moves = {} } 
   // Unique ids by the same rule sanitizeScene uses, so builder keys still match after it runs.
   const seen = new Set();
   parts.forEach((p, i) => {
-    let id = typeof p.id === "string" && p.id ? p.id : `part-${i}`;
+    let id = (typeof p.id === "string" && p.id.slice(0, 64)) || `part-${i}`;
     if (seen.has(id)) id = `${id}-${i}`;
     seen.add((p.id = id));
   });
