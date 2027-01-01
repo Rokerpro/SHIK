@@ -187,7 +187,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
   // builders: null = simple mode; an object = realistic mode, mapping part id -> (part) => Object3D
   // built in the part's local frame (same axes as its primitive, before the part's rotation).
   // The returned promise settles when the model can be drawn.
-  function load(data, builders = null, { keepView = false, motion = null } = {}) {
+  function load(data, builders = null, { keepView = false, motion = null, from = [1, 0.8, 1.3] } = {}) {
     const realistic = !!builders;
     moves = motion;
     angle = 0;
@@ -239,7 +239,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
     setExplode(t);
     focus([], false);
     if (!keepView && nodes.length) {
-      camera.position.set(1, 0.8, 1.3);
+      camera.position.set(...from);
       controls.target.set(0, 0, 0);
       frame();
       camera.position.copy(fly.pos);

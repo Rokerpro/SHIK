@@ -2,6 +2,7 @@
 // Each part lists regexes that pick the model's pieces by name; `omit` drops pieces that only get in the way.
 // `motion` makes pieces move when the model runs: [pieces, the piece they move around, (arm) => (angle) => { at, turn, scale }],
 // where `arm` points from there to the piece. Earlier rules win.
+// `from` is the side it's first seen from, if not the usual one.
 // The model files are in public/glb/ (not models/: the Worker claims that path for its API; made smaller with glTF-Transform); credits are shown under the parts.
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -57,6 +58,7 @@ export const MODELS = {
 
   engine: {
     credit: sketchfab("Blown 454 cid V8", "Jorma Rysky", "https://sketchfab.com/3d-models/blown-454-cid-v8-b7a63eeaa12d4c1d93324a4c09fc79c7"),
+    from: [-0.5, 0.5, 1.3], // from the usual side, the radiator and headers hide everything that turns
     motion: [
       // A pulley half as big as the crankshaft's turns twice as fast. Measured where the belts run; all of them are inside their belt's loop.
       [/Crankshaft_Pulley/, /Crankshaft_Pulley/, belted(1)],
@@ -175,7 +177,7 @@ export function loadModel(key) {
     const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`./glb/${key}.glb`);
     const list = pieces(normalize(gltf.scene), 200);
     const { scene, builders } = assemble(list, planFor(m, list.map((p) => p.name)), { moves: movesFor(m, list) });
-    return { scene, builders, credit: m.credit };
+    return { scene, builders, credit: m.credit, from: m.from };
   })().catch((e) => {
     delete cache[key]; // try again next time
     throw e;

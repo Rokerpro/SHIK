@@ -225,7 +225,7 @@ $("mode").onclick = (e) => {
 };
 renderMode();
 
-// real: { builders, credit } for a real model (downloaded, or built-in in Realistic mode)
+// real: { builders, credit, from } for a real model (downloaded, or built-in in Realistic mode)
 let shown = 0; // counts show() calls, so a slow model load can't replace a newer scene
 function show(data, key = null, real = null) {
   shown++;
@@ -265,7 +265,7 @@ function show(data, key = null, real = null) {
   $("psearch").placeholder = `Search ${scene.parts.length} parts`;
   filterParts();
   motion = modelBuilders ? null : (MOTION[key] ?? motionOf(scene));
-  viewer.load(scene, builders(), { motion });
+  viewer.load(scene, builders(), { motion, from: real?.from });
   setRunning(false);
   $("run").hidden = !motion && !MOTION[key];
   goStep(-1);
