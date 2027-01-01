@@ -17,6 +17,21 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --omit=dev # what visitors run; the deploy tool has its own open advisories
+  browser: # the whole site in a real browser; its pictures are under "Artifacts" on the run's page
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci && npm i --no-save playwright@1.66.1 && npx playwright install --with-deps chromium
+      - run: npm run build
+        env: { VITE_API: "https://shik.test" }
+      - run: node e2e/site.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: e2e/shots, retention-days: 14 }
   live:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest

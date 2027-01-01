@@ -3,3 +3,4 @@ node_modules/
 dist/
 .wrangler/
 worker/.wrangler/
+e2e/shots
