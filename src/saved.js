@@ -70,6 +70,12 @@ export async function signOut() {
   await forget();
 }
 
+// Deletes the account with every model saved to it.
+export async function deleteAccount() {
+  await call("/auth/me", { method: "DELETE" });
+  await forget();
+}
+
 // --- Models ---
 export async function saveModel({ glb, ...meta }) {
   const body = new FormData();

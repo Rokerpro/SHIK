@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SHIK: see how things work</title>
 <meta name="description" content="See how things work in 3D: explode a laptop, a car engine, a heart, a drone or a bicycle into labeled parts and take a guided tour.">
+<link rel="canonical" href="https://shik.roneshmhr123.workers.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SHIK">
 <meta property="og:title" content="SHIK: take anything apart in 3D">
@@ -353,6 +354,7 @@
     <div class="pop" id="account-pop" popover>
       <p class="muted" id="account-via"></p>
       <button type="button" id="signout">Sign out</button>
+      <button type="button" id="delete-account">Delete account</button>
     </div>
     <button type="button" class="ghost icon mob" id="m-share" popovertarget="share-pop" aria-label="Share"><svg class="i" aria-hidden="true"><use href="#i-share"/></svg></button>
     <button type="button" class="ghost icon mob" popovertarget="more" aria-label="Menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -403,7 +405,7 @@
     <footer>
       <a class="logo mob mlogo" href="index.html" aria-label="SHIK home"><svg aria-hidden="true"><use href="#logo"/></svg>SHIK</a>
       <div class="fcopy"><h2>Your key stays with you</h2><p>Your Anthropic key is encrypted in this browser and sent only to Anthropic. A model you build costs about $0.50 in Realistic mode, less in Simple.</p></div>
-      <nav aria-label="Footer"><a class="logo" href="index.html" aria-label="SHIK home"><svg aria-hidden="true"><use href="#logo"/></svg>SHIK</a><a href="#models" data-goto="models">Models</a><a href="#how" class="mob" data-goto="how">How it works</a><a href="#" data-help>Shortcuts</a><a href="https://github.com/Rokerpro/SHIK" target="_blank" rel="noopener">GitHub</a></nav>
+      <nav aria-label="Footer"><a class="logo" href="index.html" aria-label="SHIK home"><svg aria-hidden="true"><use href="#logo"/></svg>SHIK</a><a href="#models" data-goto="models">Models</a><a href="#how" class="mob" data-goto="how">How it works</a><a href="#" data-help>Shortcuts</a><a href="/privacy">Privacy</a><a href="https://github.com/Rokerpro/SHIK" target="_blank" rel="noopener">GitHub</a></nav>
     </footer>
   </main>
 
@@ -425,7 +427,7 @@
         <button type="button" data-provider="github" hidden><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Continue with GitHub</span></button>
         <p class="muted" id="auth-none" hidden>Accounts aren’t switched on for this site yet.</p>
       </div>
-      <p class="muted">There is no password. SHIK gets your name and profile picture, and your models stay private until you share a link.</p>
+      <p class="muted">There is no password. SHIK gets your name and profile picture, and your models stay private until you share a link. <a href="/privacy">How SHIK handles your data</a></p>
       <hr>
       <div class="links"><a id="auth-switch"></a><a href="#">Continue without an account</a></div>
       <p class="muted small">Everything works except saving.</p>

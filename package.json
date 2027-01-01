@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy:cf": "npm test && npm run build && wrangler deploy -c worker/wrangler.toml",
-    "dev:api": "wrangler dev -c worker/wrangler.toml"
+    "dev:api": "wrangler dev -c worker/wrangler.toml --var ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8787"
   },
   "keywords": [],
   "type": "module",

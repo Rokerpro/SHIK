@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker from "./index.js";
+import worker, { LIMITS } from "./index.js";
 import { sha256 } from "./auth.js";
 
 // Just enough of the KV API for the worker.
@@ -28,7 +28,8 @@ const B = "b".repeat(43);
 const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret" };
 for (const [t, owner] of [[A, "ownerA"], [B, "ownerB"]]) await env.KV.put(`s/${await sha256(t)}`, JSON.stringify({ owner, name: t[0], provider: "github" }));
 const call = (method, path, { token, body, origin, headers } = {}) =>
-  worker.fetch(new Request(`https://api.test${path}`, { method, body, redirect: "manual", headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }), ...headers } }), env);
+  worker.fetch(new Request(`https://api.test${path}`, { method, body, redirect: "manual", headers: { ...(body && { "Content-Length": "1000" }), ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }), ...headers } }), env);
+const GLB = new Uint8Array([...new TextEncoder().encode("glTF"), 2, 0, 0, 0, 12, 0, 0, 0]);
 const form = (meta, glb) => {
   const f = new FormData();
   f.set("meta", JSON.stringify(meta));
@@ -42,7 +43,7 @@ test("save, list, open, share and delete a model", async () => {
   assert.equal(res.status, 201);
   const { id } = await res.json();
 
-  assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id, title: "Engine" }]);
+  assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id, title: "Engine", bytes: 40 }]);
   assert.deepEqual(await (await call("GET", "/models", { token: B })).json(), []);
 
   const shared = await (await call("GET", `/models/${id}`)).json(); // no token: share link
@@ -56,11 +57,11 @@ test("save, list, open, share and delete a model", async () => {
 });
 
 test("model files must be glTF and come with a plan", async () => {
-  const glb = new TextEncoder().encode("glTF....");
-  assert.equal((await call("POST", "/models", { token: A, body: form({ title: "M", data: {} }, glb) })).status, 400); // no plan
+  assert.equal((await call("POST", "/models", { token: A, body: form({ title: "M", data: {} }, GLB) })).status, 400); // no plan
   assert.equal((await call("POST", "/models", { token: A, body: form({ title: "M", data: {}, plan: {} }, new TextEncoder().encode("<html>")) })).status, 400);
-  const { id } = await (await call("POST", "/models", { token: A, body: form({ title: "M", data: {}, plan: {} }, glb) })).json();
-  assert.equal(await (await call("GET", `/models/${id}/glb`)).text(), "glTF....");
+  assert.equal((await call("POST", "/models", { token: A, body: form({ title: "M", data: {}, plan: {} }, new TextEncoder().encode("glTF=1;alert(1)")) })).status, 400);
+  const { id } = await (await call("POST", "/models", { token: A, body: form({ title: "M", data: {}, plan: {} }, GLB) })).json();
+  assert.deepEqual(await (await call("GET", `/models/${id}/glb`)).bytes(), GLB);
   await call("DELETE", `/models/${id}`, { token: A });
 });
 
@@ -68,6 +69,9 @@ test("bad input and CORS", async () => {
   assert.equal((await call("POST", "/models", { token: "short", body: form({ title: "X", data: {} }) })).status, 401);
   assert.equal((await call("POST", "/models", { token: A, body: form({ title: "", data: {} }) })).status, 400);
   assert.equal((await call("GET", "/models/../x")).status, 404);
+  assert.equal((await call("POST", "/models", { token: A, body: form({ title: "X", data: {} }), headers: { "Content-Length": "" } })).status, 411);
+  const res = await call("GET", "/models", { token: A });
+  assert.deepEqual([res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["no-store", "nosniff"]);
   assert.equal((await call("GET", "/models", { token: A, origin: "https://site.test" })).headers.get("Access-Control-Allow-Origin"), "https://site.test");
   assert.equal((await call("GET", "/models", { token: A, origin: "https://evil.test" })).headers.get("Access-Control-Allow-Origin"), null);
 });
@@ -81,12 +85,12 @@ test("GitHub sign-in: state, safe return address, session", async () => {
 
   const start = await call("GET", `/auth/github?return=https://site.test/SHIK/?x=1&nonce=${N}`);
   assert.equal(start.status, 302);
-  assert.match(start.headers.get("Set-Cookie"), /^shik_oauth=[\w-]{43}; Path=\/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
+  assert.match(start.headers.get("Set-Cookie"), /^shik_oauth=[^;]+; Path=\/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600$/);
   const to = new URL(start.headers.get("Location"));
   assert.equal(to.origin + to.pathname, "https://github.com/login/oauth/authorize");
   assert.equal(to.searchParams.get("redirect_uri"), "https://api.test/auth/github/callback");
   const state = to.searchParams.get("state");
-  assert.equal(env.KV.ttl, 600);
+  assert.ok(![...env.KV.m.keys()].some((k) => k.includes(state)), "starting a sign-in writes nothing");
 
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
@@ -97,15 +101,17 @@ test("GitHub sign-in: state, safe return address, session", async () => {
     return Response.json({ id: 42, login: "octo", name: "", avatar_url: "javascript:alert(1)" });
   };
   try {
-    const cookie = { Cookie: `other=1; shik_oauth=${state}` };
+    const cookie = { Cookie: `other=1; ${start.headers.get("Set-Cookie").split(";")[0]}` };
     assert.equal((await call("GET", "/auth/github/callback?code=c&state=wrong", { headers: cookie })).status, 400);
     // Login CSRF: the right state from a browser that didn't start the sign-in is refused.
     assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`)).status, 400);
+    // A cookie can't send the session to another site.
+    const evil = `shik_oauth=${encodeURIComponent(JSON.stringify({ state, provider: "github", nonce: N, back: "https://evil.test/" }))}`;
+    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`, { headers: { Cookie: evil } })).status, 400);
     const back = await call("GET", `/auth/github/callback?code=c&state=${state}`, { headers: cookie });
     const loc = back.headers.get("Location");
     assert.match(loc, new RegExp(`^https://site\\.test/SHIK/#login=[\\w-]{43}&n=${N}$`)); // query dropped, token in the fragment
     assert.match(back.headers.get("Set-Cookie"), /Max-Age=0/);
-    assert.equal((await call("GET", `/auth/github/callback?code=c&state=${state}`, { headers: cookie })).status, 400); // state is single-use
     const token = loc.match(/login=([\w-]+)/)[1];
     assert.deepEqual(await (await call("GET", "/auth/me", { token })).json(), { name: "octo", avatar: null, provider: "github" });
     assert.equal((await call("POST", "/auth/logout", { token })).status, 204);
@@ -113,6 +119,38 @@ test("GitHub sign-in: state, safe return address, session", async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("deleting an account removes its models and every session, and nobody else's", async () => {
+  const [C, C2] = ["d".repeat(43), "e".repeat(43)];
+  for (const t of [C, C2]) await env.KV.put(`s/${await sha256(t)}`, JSON.stringify({ at: Date.now(), owner: "ownerC", name: "c", provider: "github" }));
+  const save = async (token, ...f) => (await (await call("POST", "/models", { token, body: form(...f) })).json()).id;
+  await save(C, { title: "One", data: {} });
+  await save(C, { title: "Two", data: {}, plan: {} }, GLB);
+  const kept = await save(B, { title: "B's", data: {} });
+  assert.equal((await call("DELETE", "/auth/me")).status, 401);
+  assert.equal((await call("DELETE", "/auth/me", { token: C })).status, 204);
+  assert.deepEqual([...env.KV.m.keys()].filter((k) => k.startsWith("m/") || k === "u/ownerC"), [`m/${kept}.json`]);
+  for (const t of [C, C2]) assert.equal((await call("GET", "/auth/me", { token: t })).status, 401);
+  // Signing in again later starts a fresh, empty account.
+  await env.KV.put(`s/${await sha256(C)}`, JSON.stringify({ at: Date.now() + 1000, owner: "ownerC", name: "c", provider: "github" }));
+  assert.deepEqual(await (await call("GET", "/models", { token: C })).json(), []);
+  await call("DELETE", `/models/${kept}`, { token: B });
+});
+
+test("storage per account is limited, and a failed delete can be tried again", async () => {
+  await env.KV.put("u/ownerB", JSON.stringify([{ id: "x", title: "Big", bytes: LIMITS.bytesPerOwner - 10 }]));
+  assert.equal((await call("POST", "/models", { token: B, body: form({ title: "X", data: {} }) })).status, 409);
+  await env.KV.put("u/ownerB", "[]");
+  const { id } = await (await call("POST", "/models", { token: B, body: form({ title: "X", data: {} }) })).json();
+  const real = env.KV.delete;
+  env.KV.delete = async () => { throw new Error("daily limit"); };
+  const log = console.error;
+  console.error = () => {};
+  assert.equal((await call("DELETE", `/models/${id}`, { token: B })).status, 500);
+  [env.KV.delete, console.error] = [real, log];
+  assert.equal((await (await call("GET", "/models", { token: B })).json()).length, 1);
+  assert.equal((await call("DELETE", `/models/${id}`, { token: B })).status, 204);
 });
 
 test("claiming an old sync code moves its models into the account", async () => {

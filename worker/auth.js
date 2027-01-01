@@ -3,20 +3,28 @@
 //   GET  /auth/:provider?return=<url>&nonce=<n> -> redirect to the provider (return must be an allowed site origin)
 //   GET  /auth/:provider/callback      -> redirect back to the site with #login=<session token>&n=<nonce>
 //   GET  /auth/me      (session)       -> { name, avatar, provider }
+//   DELETE /auth/me    (session)       -> deletes the account: its models, its list and every session
 //   POST /auth/logout  (session)       -> ends the session
 //   GET  /auth/claim   (session, X-Sync-Code) -> { count } of models saved under an old sync code
 //   POST /auth/claim   (session, X-Sync-Code) -> moves them into the account
-// KV: st/<state> (10 min), s/<sha256(token)> (session, 30 days), a/<old owner> = account owner (claimed sync code).
+// KV: s/<sha256(token)> (session, 30 days), r/<owner> = when its sessions were all ended (30 days),
+// a/<old owner> = account owner (claimed sync code). Starting a sign-in writes nothing: what the callback needs is in the
+// state cookie, so nobody can use up the day's KV writes without an account.
 // The session token goes back in the URL fragment: browsers never send fragments to servers or in Referer,
 // and the page removes it from the address bar at once.
 // Login CSRF: a sign-in only completes in the browser that started it. The callback needs the state cookie
 // set on this origin at the start, and the site accepts a token only with the nonce it made for that sign-in.
 
 const SESSION_TTL = 30 * 24 * 3600;
-const STATE = /^[A-Za-z0-9_-]{43}$/;
 const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
 const COOKIE = "shik_oauth";
-const cookieOf = (req) => req.headers.get("Cookie")?.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]+)`))?.[1];
+function cookieOf(req) {
+  try {
+    return JSON.parse(decodeURIComponent(req.headers.get("Cookie").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`))[1]));
+  } catch {
+    return null;
+  }
+}
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 
 export const sha256 = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -51,7 +59,9 @@ const enabled = (env) => Object.keys(PROVIDERS).filter((p) => creds(env, p).id &
 export async function sessionOf(req, env) {
   const token = req.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
   if (!TOKEN.test(token)) return null;
-  return env.KV.get(`s/${await sha256(token)}`, "json");
+  const session = await env.KV.get(`s/${await sha256(token)}`, "json");
+  const ended = session && (await env.KV.get(`r/${session.owner}`));
+  return ended && +ended >= (session.at ?? 0) ? null : session;
 }
 
 // Only ever send people back to our own site, never to a URL an attacker put in the link.
@@ -69,24 +79,21 @@ async function start(req, env, provider) {
   if (!back) return fail(400, "Bad return address.");
   if (!NONCE.test(nonce)) return fail(400, "Bad sign-in request.");
   if (!id) return fail(503, `${provider} sign-in isn't set up on this server.`);
-  // Each click writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
-  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${req.headers.get("CF-Connecting-IP") ?? "?"}` })).success) return fail(429, "Too many sign-in attempts, try again in a minute.");
   const state = random();
-  await env.KV.put(`st/${state}`, JSON.stringify({ provider, back, nonce }), { expirationTtl: 600 });
   const q = new URLSearchParams({ client_id: id, redirect_uri: `${new URL(req.url).origin}/auth/${provider}/callback`, response_type: "code", state, ...p.extra });
   if (p.scope) q.set("scope", p.scope);
-  return redirect(`${p.authorize}?${q}`, state);
+  return redirect(`${p.authorize}?${q}`, encodeURIComponent(JSON.stringify({ state, provider, back, nonce })));
 }
 
 async function callback(req, env, provider) {
   const url = new URL(req.url);
-  const state = url.searchParams.get("state") ?? "";
-  const saved = STATE.test(state) ? await env.KV.get(`st/${state}`, "json") : null;
-  if (!saved || saved.provider !== provider || cookieOf(req) !== state) return fail(400, "This sign-in link expired or was started in another browser. Go back to SHIK and try again.");
-  await env.KV.delete(`st/${state}`); // one use only
+  const saved = cookieOf(req);
+  if (!saved?.state || saved.state !== url.searchParams.get("state") || saved.provider !== provider || !NONCE.test(saved.nonce) || safeReturn(saved.back, env) !== saved.back) return fail(400, "This sign-in link expired or was started in another browser. Go back to SHIK and try again.");
   const back = (msg) => redirect(`${saved.back}#${msg}&n=${saved.nonce}`, "");
   const code = url.searchParams.get("code");
   if (!code) return back("login-error=cancelled");
+  // Each sign-in writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
+  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${req.headers.get("CF-Connecting-IP") ?? "?"}` })).success) return back("login-error=failed");
 
   const p = PROVIDERS[provider];
   const { id, secret } = creds(env, provider);
@@ -101,7 +108,7 @@ async function callback(req, env, provider) {
   if (!prof?.id) return back("login-error=failed");
 
   const token = random();
-  const session = { owner: await sha256(`${provider}:${prof.id}`), provider, name: String(prof.name).slice(0, 80), avatar: /^https:\/\//.test(prof.avatar ?? "") ? prof.avatar : null };
+  const session = { at: Date.now(), owner: await sha256(`${provider}:${prof.id}`), provider, name: String(prof.name).slice(0, 80), avatar: /^https:\/\//.test(prof.avatar ?? "") ? prof.avatar : null };
   await env.KV.put(`s/${await sha256(token)}`, JSON.stringify(session), { expirationTtl: SESSION_TTL });
   return back(`login=${token}`);
 }
@@ -122,13 +129,27 @@ async function claim(req, env, session, listOf) {
   return json({ moved: models.length });
 }
 
+// The list goes last, so if this stops halfway (KV has a daily delete limit) trying again finishes the job.
+async function deleteAccount(env, owner, listOf) {
+  await Promise.all(
+    (await listOf(env, owner)).map(async ({ id }) => {
+      if ((await env.KV.get(`m/${id}.json`, "json"))?.glb) await env.KV.delete(`m/${id}.glb`);
+      await env.KV.delete(`m/${id}.json`);
+    }),
+  );
+  await env.KV.delete(`u/${owner}`);
+  await env.KV.put(`r/${owner}`, String(Date.now()), { expirationTtl: SESSION_TTL }); // signs out the other devices too
+}
+
 export async function authRoute(req, env, [provider, sub], listOf) {
   if (req.method === "GET" && provider === "providers") return json(enabled(env));
   if (PROVIDERS[provider] && req.method === "GET") return sub === "callback" ? callback(req, env, provider) : sub ? fail(404, "Not found.") : start(req, env, provider);
   const session = await sessionOf(req, env);
   if (!session) return fail(401, "Please sign in again.");
   if (req.method === "GET" && provider === "me") return json({ name: session.name, avatar: session.avatar, provider: session.provider });
-  if (req.method === "POST" && provider === "logout") {
+  const leaving = req.method === "DELETE" && provider === "me";
+  if (leaving) await deleteAccount(env, session.owner, listOf);
+  if (leaving || (req.method === "POST" && provider === "logout")) {
     await env.KV.delete(`s/${await sha256(req.headers.get("Authorization").slice(7))}`);
     return new Response(null, { status: 204 });
   }

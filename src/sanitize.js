@@ -39,7 +39,7 @@ export function sanitizeScene(s) {
   const seen = new Set();
   const parts = s.parts.slice(0, 80).map((p, i) => {
     let id = str(p?.id, 64) || `part-${i}`;
-    if (seen.has(id)) id = `${id}-${i}`;
+    if (seen.has(id) || id in {}) id = `${id}-${i}`;
     seen.add(id);
     return {
       id,

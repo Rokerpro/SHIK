@@ -36,6 +36,11 @@ test("sanitize cleans hostile or broken model output", () => {
   assert.equal(s.title, "Untitled");
 });
 
+test("part ids are safe to use as object keys", () => {
+  const { parts } = sanitizeScene({ parts: ["__proto__", "constructor", "rod"].map((id) => ({ id })) });
+  assert.deepEqual(parts.map((p) => p.id), ["__proto__-0", "constructor-1", "rod"]);
+});
+
 test("a shared scene can't carry huge text or endless lists", () => {
   const long = "x".repeat(1e5);
   const part = (id) => ({ id, name: long, description: long });

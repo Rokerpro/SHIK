@@ -82,4 +82,13 @@ npx wrangler deploy -c worker/wrangler.toml
 
 GitHub shows on the sign-in page only once both secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.
 
-Limits: 100 models per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per IP. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 3) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`.
+Limits: 100 models and 100 MB per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
+
+## Running it in production
+
+- **Security headers:** `vite.config.js` writes `dist/_headers` with a content security policy. To call a new outside service from the browser, add its address to `connect-src` there, or the browser blocks it.
+- **Checks:** GitHub Actions (`.github/workflows/ci.yml`) tests and builds every push, and checks every six hours that the live site answers. GitHub emails you when a run fails. It doesn't deploy.
+- **Logs:** requests and errors are in the Cloudflare dashboard, under Workers > shik > Observability.
+- **Undo a bad deploy:** `npx wrangler rollback -c worker/wrangler.toml`.
+- **Known limit:** the free plan allows 100,000 API requests a day for the whole site. Someone could use them up on purpose, which would stop saving and share links until midnight UTC; the ready-made models would keep working. The paid plan, or a custom domain with a rate-limit rule, fixes that.
+- **Privacy page:** `public/privacy.html`. Update it when what the site stores or sends changes.

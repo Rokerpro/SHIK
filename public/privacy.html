@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: SHIK</title>
+<meta name="description" content="What SHIK stores, where it goes and how to delete it.">
+<style>
+  :root { color-scheme:light dark; --bg:light-dark(#fff,#0e0e10); --ink:light-dark(#0f2233,#f4f4f5); --muted:light-dark(#52667a,#a8a8b0); }
+  body { margin:0 auto; max-width:66ch; padding:32px 24px 64px; font:17px/1.6 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  h1 { font-size:2rem; line-height:1.2; } h2 { font-size:1.2rem; margin-top:2em; } a { color:inherit; } .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/">Back to SHIK</a></p>
+  <h1>Privacy</h1>
+  <p class="muted">Last updated 1 January 2027</p>
+  <p>You can use the nine ready-made models without an account or a key. SHIK has no ads and no tracking or analytics scripts.</p>
+
+  <h2>Kept in your browser</h2>
+  <ul>
+    <li>Your Anthropic API key and Sketchfab token, if you add them. They are encrypted, and SHIK’s server never receives them. <b>Forget my keys</b>, under API key, removes them.</li>
+    <li>Your settings, such as the theme, and your sign-in.</li>
+    <li>A model you haven’t saved yet, while you sign in.</li>
+  </ul>
+
+  <h2>Sent to other services</h2>
+  <ul>
+    <li><b>Anthropic:</b> when you build or change a model, or ask a question, your browser sends your text, any photo you add and the model’s data straight to Anthropic with your key. Anthropic’s terms for your account apply.</li>
+    <li><b>Sketchfab:</b> if you add a token, your browser searches Sketchfab for your topic and downloads the model it picks.</li>
+    <li><b>GitHub:</b> only if you sign in. SHIK asks for your public profile and nothing else.</li>
+    <li><b>Cloudflare</b> runs the site. Like any web host, it handles your IP address. SHIK also uses it to limit repeated sign-ins, and keeps request and error logs for a few days to find faults.</li>
+  </ul>
+
+  <h2>Kept if you sign in</h2>
+  <ul>
+    <li>Your name, the address of your profile picture and a scrambled form of your GitHub id. A sign-in lasts 30 days.</li>
+    <li>The models you build, which are saved automatically. Nobody can look them up, but anyone you give a share link to can open that model.</li>
+  </ul>
+
+  <h2>Deleting it</h2>
+  <p>Delete one model with the bin button next to it. To delete everything, open the account menu and choose <b>Delete account</b>. That removes your saved models, ends their share links and signs you out everywhere. Copies at the edge of Cloudflare’s network can take about a minute to clear. Someone who opened a shared 3D file may still have it in their browser.</p>
+
+  <h2>Questions</h2>
+  <p>Ask on <a href="https://github.com/Rokerpro/SHIK/issues">GitHub</a>. Issues there are public, so leave out anything private.</p>
+</main>
+</body>
+</html>

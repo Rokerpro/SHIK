@@ -10,7 +10,7 @@ import { keepUnsaved, takeUnsaved } from "./unsaved.js";
 import { SCENES, READY, MOTION } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
-import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, finishSignIn } from "./saved.js";
+import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, deleteAccount, finishSignIn } from "./saved.js";
 
 sessionStorage.removeItem("shik.retry"); // this script loaded, so index.html can stop retrying
 
@@ -702,7 +702,11 @@ $("gen").onsubmit = async (e) => {
     let real = null;
     if (sketchfabToken) {
       const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
-      real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: buildStep });
+      real = await libraryScene(topic, { apiKey, model, sketchfabToken, onStatus: buildStep }).catch((err) => {
+        if (/rejected that token/.test(err.message)) throw err; // the visitor can fix this one
+        console.error(err); // the library is down or changed: build the model instead
+        return null;
+      });
     }
     if (!real) buildStep(sketchfabToken ? "No model shows the inside, so building one" : "Building and naming the parts", "Built and named the parts");
     const data = real ? real.scene : await ai.generateScene(topic, { apiKey, model, image });
@@ -958,6 +962,19 @@ $("signout").onclick = async () => {
   popovers();
   await signOut();
   status("Signed out.");
+  renderAccount();
+  renderSaved();
+};
+$("delete-account").onclick = async () => {
+  if (!confirm("Delete your account and every model saved to it? Their share links stop working too. This can't be undone.")) return;
+  popovers();
+  try {
+    await deleteAccount();
+    status("Your account and its models are deleted.");
+  } catch (err) {
+    console.error(err);
+    status(`Couldn't delete everything (${err.message}). Please try again.`, "err");
+  }
   renderAccount();
   renderSaved();
 };

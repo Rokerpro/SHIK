@@ -115,7 +115,7 @@ export function assemble(list, plan, { otherName = "Other pieces", moves = {} } 
   const seen = new Set();
   parts.forEach((p, i) => {
     let id = (typeof p.id === "string" && p.id.slice(0, 64)) || `part-${i}`;
-    if (seen.has(id)) id = `${id}-${i}`;
+    if (seen.has(id) || id in {}) id = `${id}-${i}`;
     seen.add((p.id = id));
   });
 

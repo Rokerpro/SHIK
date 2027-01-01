@@ -6,12 +6,12 @@
 //   GET    /models/:id/glb  public -> the downloaded 3D file
 //   DELETE /models/:id      (session) owner only
 //   /auth/...               sign in, sign out, claim old sync-code models: see auth.js
-// KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON: a read, not a KV list,
+// KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON, [{ id, title, bytes }]: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
 import { authRoute, sessionOf } from "./auth.js";
 
-export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100 }; // KV values max out at 25 MiB
+export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100, bytesPerOwner: 100e6 }; // KV values max out at 25 MiB, and the free plan holds 1 GB for everyone
 const ID = /^[0-9a-f-]{36}$/;
 
 const json = (body, status = 200) => Response.json(body, { status });
@@ -22,8 +22,9 @@ const fail = (status, error) => json({ error }, status);
 const listOf = async (env, owner) => (await env.KV.get(`u/${owner}`, "json")) ?? [];
 
 async function create(req, env, owner) {
-  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: req.headers.get("CF-Connecting-IP") ?? "?" })).success) return fail(429, "Too many saves, try again in a minute.");
+  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: owner })).success) return fail(429, "Too many saves, try again in a minute.");
   const len = +(req.headers.get("Content-Length") ?? 0);
+  if (!(len > 0)) return fail(411, "The upload has no size."); // without one, the whole body would be read before any check
   if (len > LIMITS.meta + LIMITS.glb + 1e5) return fail(413, "Model too large.");
   const form = await req.formData().catch(() => null);
   const metaText = form?.get("meta");
@@ -42,28 +43,35 @@ async function create(req, env, owner) {
   if (glb != null) {
     if (typeof glb === "string" || glb.size > LIMITS.glb || !meta.plan) return fail(400, "Bad model file.");
     glbBuf = await glb.arrayBuffer();
-    if (new TextDecoder().decode(glbBuf.slice(0, 4)) !== "glTF") return fail(400, "Not a glTF model.");
+    // "glTF", then version 2. The version also rules out a script posing as a model ("glTF=1;...").
+    const head = new DataView(glbBuf);
+    if (glbBuf.byteLength < 12 || head.getUint32(0, true) !== 0x46546c67 || head.getUint32(4, true) !== 2) return fail(400, "Not a glTF model.");
   }
   const list = await listOf(env, owner);
   if (list.length >= LIMITS.perOwner) return fail(409, `You can save up to ${LIMITS.perOwner} models. Delete some first.`);
+  const bytes = metaText.length + (glbBuf?.byteLength ?? 0);
+  // Models saved before sizes were kept count as 0.
+  if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > LIMITS.bytesPerOwner) return fail(409, `Your saved models can take up to ${LIMITS.bytesPerOwner / 1e6} MB. Delete some first.`);
 
   const id = crypto.randomUUID();
   const { data, detail = null, plan = null, credit = null } = meta;
   // The browser re-checks all of this when it opens a model (sanitizeScene, sanitizeDetail, assemble).
   await env.KV.put(`m/${id}.json`, JSON.stringify({ title, data, detail, plan, credit, glb: !!glbBuf, owner }));
   if (glbBuf) await env.KV.put(`m/${id}.glb`, glbBuf);
-  await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title }]));
+  await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title, bytes }]));
   return json({ id }, 201);
 }
 
 async function remove(env, owner, id) {
+  const list = await listOf(env, owner);
   const meta = await env.KV.get(`m/${id}.json`, "json");
-  if (!meta) return fail(404, "Not found.");
+  if (!meta && !list.some((m) => m.id === id)) return fail(404, "Not found.");
   // Models saved before accounts keep their sync-code owner; claiming that code points it at the account.
-  if (meta.owner !== owner && (await env.KV.get(`a/${meta.owner}`)) !== owner) return fail(403, "Not your model.");
-  await env.KV.put(`u/${owner}`, JSON.stringify((await listOf(env, owner)).filter((m) => m.id !== id)));
+  if (meta && meta.owner !== owner && (await env.KV.get(`a/${meta.owner}`)) !== owner) return fail(403, "Not your model.");
+  // The list goes last: if a delete fails (KV has a daily limit), the model is still there to try again.
+  if (meta?.glb) await env.KV.delete(`m/${id}.glb`);
   await env.KV.delete(`m/${id}.json`);
-  if (meta.glb) await env.KV.delete(`m/${id}.glb`);
+  await env.KV.put(`u/${owner}`, JSON.stringify(list.filter((m) => m.id !== id)));
   return new Response(null, { status: 204 });
 }
 
@@ -74,7 +82,7 @@ async function route(req, env) {
 
   if (req.method === "GET" && id) {
     if (sub) {
-      const glb = await env.KV.get(`m/${id}.glb`, "arrayBuffer");
+      const glb = await env.KV.get(`m/${id}.glb`, "stream");
       return glb ? new Response(glb, { headers: { "Content-Type": "model/gltf-binary", "Cache-Control": "public, max-age=31536000, immutable" } }) : fail(404, "Not found.");
     }
     const meta = await env.KV.get(`m/${id}.json`, "json");
@@ -108,6 +116,8 @@ export default {
     }
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
+    out.headers.set("X-Content-Type-Options", "nosniff");
+    if (!out.headers.has("Cache-Control")) out.headers.set("Cache-Control", "no-store"); // account data stays out of caches
     return out;
   },
 };
