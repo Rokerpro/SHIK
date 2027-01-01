@@ -9,7 +9,7 @@ import { sanitizeScene } from "../src/sanitize.js";
 
 const SITE = "https://shik.test";
 const SHOTS = "e2e/shots";
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
 const everyPage = readFileSync("dist/_headers", "utf8").split(/^(?=\S)/m).find((b) => b.startsWith("/*\n"));
 const headers = Object.fromEntries(everyPage.trim().split("\n").slice(1).map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
 assert.ok(headers["Content-Security-Policy"], "the build has no Content-Security-Policy");
@@ -110,7 +110,10 @@ await check("quiz", "#bicycle", DESKTOP, async (page) => {
 await check("dead link", "#m/00000000-0000-0000-0000-000000000000", DESKTOP, (page) => page.waitForFunction(() => document.getElementById("status").textContent && document.body.dataset.view === "landing"), { expected: /404|Not found/ });
 await check("build", "", DESKTOP, async (page) => {
   await landing(page);
-  await page.evaluate(() => (document.getElementById("settings-btn").click(), (document.getElementById("key").value = "sk-ant-test"), document.getElementById("save").click()));
+  await page.click("#settings-btn");
+  await page.waitForSelector("dialog#settings[open]");
+  await page.fill("#key", "sk-ant-test");
+  await page.click("#save");
   await page.waitForSelector("dialog#settings:not([open])", { state: "attached" });
   await page.fill("#topic", "laptop");
   await page.click("#go");

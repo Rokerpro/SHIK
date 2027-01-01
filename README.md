@@ -88,6 +88,7 @@ Limits: 100 models and 100 MB per account, 25 MB per model file (KV's value limi
 
 - **Security headers:** `vite.config.js` writes `dist/_headers` with a content security policy. To call a new outside service from the browser, add its address to `connect-src` there, or the browser blocks it.
 - **Checks:** GitHub Actions (`.github/workflows/ci.yml`) tests and builds every push, and checks every six hours that the live site answers. GitHub emails you when a run fails. It doesn't deploy.
+- **See the site without opening it:** every push also opens the whole site in a browser on GitHub's machines (`e2e/site.mjs`). Open the run under the repo's Actions tab and download "pictures" at the bottom. To run it on any branch: push the branch and open a pull request.
 - **Logs:** requests and errors are in the Cloudflare dashboard, under Workers > shik > Observability.
 - **Undo a bad deploy:** `npx wrangler rollback -c worker/wrangler.toml`.
 - **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts, or sending saves in parallel, could still fill it. Saving then fails until models are deleted. Watch the KV size in the dashboard.

@@ -13,5 +13,6 @@
 
 - `npm run dev`: dev server
 - `npm test`: node test runner
+- Browser test: runs on GitHub on every push (`e2e/site.mjs`, the `browser` job); `gh run download -n pictures` gets its screenshots
 - `npm run build`: production build into `dist/`
 - `npm run deploy:cf`: test, build and deploy the site and API to Cloudflare (https://shik.roneshmhr123.workers.dev). Run it after pushing user-visible changes.
