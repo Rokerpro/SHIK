@@ -5,7 +5,7 @@ import { LoadingManager } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { askClaude, SMALL } from "./ai.js";
-import { normalize, pieces, describePieces, assemble } from "./model.js";
+import { normalize, pieces, describePieces, assemble, modernMaterials } from "./model.js";
 
 const API = "https://api.sketchfab.com/v3";
 const MAX_BYTES = 25e6; // the backend can store files up to 25 MB (KV); bigger ones also load slowly on phones
@@ -107,7 +107,9 @@ export async function libraryScene(topic, { apiKey, model, sketchfabToken, onSta
 // Shared models come from strangers: a file may only use data it carries, never fetch other URLs (tracking).
 const offline = new LoadingManager().setURLModifier((u) => (/^(data:|blob:)/.test(u) ? u : "data:,"));
 const load = async (buf) => {
-  const { scene } = await new GLTFLoader(offline).setMeshoptDecoder(MeshoptDecoder).parseAsync(buf, "");
+  const loader = new GLTFLoader(offline).setMeshoptDecoder(MeshoptDecoder);
+  loader.register(({ json }) => (modernMaterials(json), { name: "modern-materials" }));
+  const { scene } = await loader.parseAsync(buf, "");
   scene.traverse((o) => (o.userData = {})); // the loader fills this from the file, and the viewer trusts what it finds here
   return pieces(normalize(scene));
 };

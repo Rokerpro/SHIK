@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { normalize, pieces, assemble, hubOf } from "./model.js";
+import { normalize, pieces, assemble, hubOf, modernMaterials } from "./model.js";
 import { sanitizeScene } from "./sanitize.js";
 
 function box(name, x, y, z) {
@@ -95,4 +95,18 @@ test("a moving piece gets its own pivot at the hub, and starts exactly where it 
   const at = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
   assert.ok(at(pivots[0]).distanceTo(hub) < 0.01); // the part's position is rounded to 0.01
   assert.ok(at(pivots[0].children[0]).distanceTo(at(w1.object)) < 0.01);
+});
+
+test("old diffuse + gloss materials become ones the loader reads; others are left alone", () => {
+  const old = (e) => ({ extensions: { KHR_materials_pbrSpecularGlossiness: e } });
+  const modern = { pbrMetallicRoughness: { metallicFactor: 0.5 } };
+  const json = { materials: [old({ diffuseFactor: [1, 0.5, 0, 1], diffuseTexture: { index: 3 }, specularFactor: [0, 0, 0], glossinessFactor: 0.75 }), old({ diffuseFactor: [0, 0, 0, 1], specularFactor: [0.9, 0.8, 0.5] }), old({}), modern] };
+  modernMaterials(json);
+  const [painted, metal, bare, same] = json.materials.map((m) => m.pbrMetallicRoughness);
+  assert.deepEqual(painted, { baseColorFactor: [1, 0.5, 0, 1], baseColorTexture: { index: 3 }, metallicFactor: 0, roughnessFactor: 0.25 });
+  assert.deepEqual(metal, { baseColorFactor: [0.9, 0.8, 0.5, 1], metallicFactor: 1, roughnessFactor: 0 });
+  assert.deepEqual(bare.baseColorFactor, [1, 1, 1, 1]);
+  assert.deepEqual(json.materials.slice(0, 3).map((m) => m.extensions.KHR_materials_specular.specularFactor), [0, 1, 1]); // matte stays matte
+  assert.deepEqual(same, { metallicFactor: 0.5 });
+  modernMaterials({}); // no materials at all
 });

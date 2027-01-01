@@ -170,3 +170,24 @@ export function assemble(list, plan, { otherName = "Other pieces", moves = {} } 
   });
   return { scene: { title: plan.title, summary: plan.summary, parts: sceneParts, tour: plan.tour }, builders };
 }
+
+// Older files (many on Sketchfab) describe their materials as diffuse + gloss, which GLTFLoader ignores, so they'd
+// come out plain white. Rewrites them, in the file's JSON, as the color + roughness it does read.
+// shortcut: specularGlossinessTexture is dropped, so gloss is even across a part; convert it if that ever shows.
+export function modernMaterials(json) {
+  for (const m of json.materials ?? []) {
+    const old = m.extensions?.KHR_materials_pbrSpecularGlossiness;
+    if (!old) continue;
+    const { diffuseFactor = [1, 1, 1, 1], diffuseTexture, specularFactor = [1, 1, 1], glossinessFactor = 1 } = old;
+    // Bare metal has no diffuse color of its own: its color is the reflection's.
+    const metal = !diffuseTexture && Math.max(...diffuseFactor.slice(0, 3)) < 0.05 && Math.max(...specularFactor) > 0.3;
+    m.pbrMetallicRoughness = {
+      baseColorFactor: metal ? [...specularFactor, diffuseFactor[3]] : diffuseFactor,
+      ...(diffuseTexture && { baseColorTexture: diffuseTexture }),
+      metallicFactor: metal ? 1 : 0,
+      roughnessFactor: 1 - glossinessFactor,
+    };
+    // Ordinary surfaces reflect 4% of the light; a file asking for less (often none) would get a pale glare without this.
+    m.extensions.KHR_materials_specular = { specularFactor: Math.min(1, Math.max(...specularFactor) / 0.04) };
+  }
+}
