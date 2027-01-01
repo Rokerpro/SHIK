@@ -43,6 +43,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
   sun.position.set(3, 5, 4);
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
+  renderer.shadowMap.autoUpdate = false; // turning the view doesn't change the shadows: redrawn only when parts move
   scene.add(hemi, sun, sun.target);
   // A photographed studio (CC0, Poly Haven) for real reflections; a synthetic room stands in until it loads.
   let photo = null;
@@ -50,10 +51,11 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
   function lightStudio() {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const was = studio;
-    studio = (photo ? pmrem.fromEquirectangular(photo) : pmrem.fromScene(new RoomEnvironment(), 0.04)).texture;
+    // 128 is the photo's size too: with another one, every material would be prepared again when the photo arrives.
+    studio = (photo ? pmrem.fromEquirectangular(photo) : pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 128 })).texture;
     if (scene.environment === was) scene.environment = was && studio;
     pmrem.dispose();
-    dirty = true;
+    dirty = renderer.shadowMap.needsUpdate = true;
   }
   let dirty = true; // something changed since the last drawing; a still view isn't redrawn, which saves battery
   lightStudio();
@@ -97,7 +99,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
     o.scale.set(...scale);
   }
   function pose() {
-    dirty = true;
+    dirty = renderer.shadowMap.needsUpdate = true;
     for (const n of nodes) {
       const { part, base, dir, rest } = n.userData;
       n.position.copy(base).addScaledVector(dir, explodeT);
@@ -161,8 +163,30 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
     return out;
   };
 
+  // Graphics drivers take seconds to prepare a model's materials, and drawing with one that isn't ready freezes the page.
+  // So they're prepared in the background first: as drawn straight to the screen, and as drawn for the soft shading.
+  let loads = 0;
+  let ready = true;
+  async function prepare() {
+    const mine = ++loads;
+    ready = false;
+    try {
+      for (const target of useComposer ? [null, composer.renderTarget1] : [null]) {
+        renderer.setRenderTarget(target);
+        const done = renderer.compileAsync(scene, camera);
+        renderer.setRenderTarget(null);
+        await done;
+        if (mine !== loads) return; // another model was loaded meanwhile
+      }
+    } catch (e) {
+      console.error(e); // drawing prepares whatever is missing
+    }
+    ready = true;
+  }
+
   // builders: null = simple mode; an object = realistic mode, mapping part id -> (part) => Object3D
   // built in the part's local frame (same axes as its primitive, before the part's rotation).
+  // The returned promise settles when the model can be drawn.
   function load(data, builders = null, { keepView = false, motion = null } = {}) {
     const realistic = !!builders;
     moves = motion;
@@ -222,6 +246,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
       controls.target.copy(fly.look);
       fly = null;
     }
+    return prepare();
   }
 
   // Highlight the given part ids and fade the rest; [] resets. reframe=false keeps the camera still.
@@ -282,12 +307,20 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
   new ResizeObserver(resize).observe(canvas.parentElement);
 
   let still = false; // reduced motion: camera moves jump instead of gliding
-  const draw = () => (useComposer ? composer.render() : renderer.render(scene, camera));
+  const draw = (rough = false) => (useComposer && !rough ? composer.render() : renderer.render(scene, camera));
+  // On a slow graphics card, soft shading at every step of a movement makes the whole computer lag. There, movement is
+  // drawn without it and at most 30 times a second, and the full picture follows once the view rests.
+  let slow = 0; // slow frames in a row
+  let light = false;
+  let rough = false; // the last drawing left the shading out
+  let drawn = 0; // when that was
+  let steps = 0; // rough drawings so far: moving parts' shadows follow on every third
   let last = 0;
   renderer.setAnimationLoop((now) => {
     const dt = Math.min(now - last, 100); // a background tab pauses instead of jumping
+    if (drawn === last && !light) light = (slow = dt > 40 ? slow + 1 : 0) >= 5;
     last = now;
-    if (!canvas.clientWidth) return; // hidden
+    if (!canvas.clientWidth || !ready) return; // hidden, or still preparing
     if (running) (angle += (dt / 3000) * 2 * Math.PI), pose(); // one crank turn in 3 s
     if (fly) {
       camera.position.lerp(fly.pos, still ? 1 : 0.08);
@@ -295,9 +328,14 @@ export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
       if (camera.position.distanceTo(fly.pos) < 0.01) fly = null;
     }
     if (over) onHover(hit(over), over), (over = null);
-    if (!controls.update() && !dirty) return;
+    if (controls.update()) dirty = true;
+    if (dirty ? light && now - drawn < 30 : !rough || now - drawn < 200) return;
+    rough = light && dirty;
     dirty = false;
-    draw();
+    drawn = now;
+    if (!rough) renderer.shadowMap.needsUpdate ||= light;
+    else if (++steps % 3) renderer.shadowMap.needsUpdate = false;
+    draw(rough);
     onFrame?.();
   });
 

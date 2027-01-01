@@ -1048,7 +1048,8 @@ async function openLanding() {
   try {
     const real = await loadModel("engine");
     if (n !== shown || document.body.dataset.view !== "landing") return;
-    viewer.load(real.scene, real.builders);
+    await viewer.load(real.scene, real.builders);
+    if (n !== shown || document.body.dataset.view !== "landing") return;
     $("hero-view").classList.add("live");
   } catch (e) {
     console.error(e); // the still stays up
