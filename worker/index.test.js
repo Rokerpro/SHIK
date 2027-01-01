@@ -6,15 +6,21 @@ import { sha256 } from "./auth.js";
 // Just enough of the KV API for the worker.
 function kv() {
   const m = new Map();
+  const tags = new Map();
   return {
     m,
     async put(key, v, opts) {
       this.ttl = opts?.expirationTtl;
+      tags.set(key, opts?.metadata);
       m.set(key, typeof v === "string" ? v : new Uint8Array(v).slice().buffer);
     },
     async get(key, type) {
       const v = m.get(key);
-      return v === undefined ? null : type === "json" ? JSON.parse(v) : v;
+      return v === undefined ? null : type === "json" ? JSON.parse(typeof v === "string" ? v : new TextDecoder().decode(v)) : v;
+    },
+    async list({ prefix, cursor = 0 }) { // two to a page
+      const names = [...m.keys()].filter((k) => k.startsWith(prefix));
+      return { keys: names.slice(cursor, cursor + 2).map((name) => ({ name, metadata: tags.get(name) })), list_complete: cursor + 2 >= names.length, cursor: cursor + 2 };
     },
     async delete(key) {
       m.delete(key);
@@ -43,7 +49,7 @@ test("save, list, open, share and delete a model", async () => {
   assert.equal(res.status, 201);
   const { id } = await res.json();
 
-  assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id, title: "Engine", bytes: 40 }]);
+  assert.deepEqual(await (await call("GET", "/models", { token: A })).json(), [{ id, title: "Engine", bytes: JSON.stringify({ title: "Engine", data: { parts: [] }, detail: null, plan: null, credit: null, glb: false, owner: "ownerA" }).length }]);
   assert.deepEqual(await (await call("GET", "/models", { token: B })).json(), []);
 
   const shared = await (await call("GET", `/models/${id}`)).json(); // no token: share link
@@ -127,6 +133,7 @@ test("deleting an account removes its models and every session, and nobody else'
   const save = async (token, ...f) => (await (await call("POST", "/models", { token, body: form(...f) })).json()).id;
   await save(C, { title: "One", data: {} });
   await save(C, { title: "Two", data: {}, plan: {} }, GLB);
+  await env.KV.put("u/ownerC", JSON.stringify(JSON.parse(env.KV.m.get("u/ownerC")).slice(1))); // two saves at once: one fell off the list
   const kept = await save(B, { title: "B's", data: {} });
   assert.equal((await call("DELETE", "/auth/me")).status, 401);
   assert.equal((await call("DELETE", "/auth/me", { token: C })).status, 204);

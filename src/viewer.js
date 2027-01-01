@@ -31,10 +31,9 @@ function simpleMesh(p, realistic, spins) {
   return m;
 }
 
-export function createViewer(canvas, { onHover, onPick, onFrame }) {
+export function createViewer(canvas, { onHover, onPick, onFrame, onLost }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); // transparent: the page color shows through, untouched by tone mapping
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 10000);
   const controls = new OrbitControls(camera, canvas);
@@ -45,15 +44,25 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   scene.add(hemi, sun, sun.target);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  let studio = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  // A photographed studio (CC0, Poly Haven) for real reflections; the synthetic room stands in until it loads.
-  new HDRLoader().load("./env/studio_small_09_1k.hdr", (hdr) => {
-    const real = pmrem.fromEquirectangular(hdr).texture;
-    hdr.dispose();
-    if (scene.environment === studio) scene.environment = real;
-    studio = real;
-  });
+  // A photographed studio (CC0, Poly Haven) for real reflections; a synthetic room stands in until it loads.
+  let photo = null;
+  let studio = null;
+  function lightStudio() {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const was = studio;
+    studio = (photo ? pmrem.fromEquirectangular(photo) : pmrem.fromScene(new RoomEnvironment(), 0.04)).texture;
+    if (scene.environment === was) scene.environment = was && studio;
+    pmrem.dispose();
+    dirty = true;
+  }
+  let dirty = true; // something changed since the last drawing; a still view isn't redrawn, which saves battery
+  lightStudio();
+  new HDRLoader().load("./env/studio_small_09_512.hdr", (hdr) => ((photo = hdr), lightStudio()));
+  // The browser can take the graphics card away (sleep, driver reset) and give it back. Three.js restores the rest
+  // itself, but the reflections were drawn on the card.
+  canvas.addEventListener("webglcontextlost", () => onLost(true));
+  canvas.addEventListener("webglcontextrestored", () => (lightStudio(), onLost(false)));
+  document.addEventListener("visibilitychange", () => (dirty = true));
 
   // Realistic mode renders through ambient occlusion: soft darkening in creases and where parts touch.
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: THREE.HalfFloatType }));
@@ -88,6 +97,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     o.scale.set(...scale);
   }
   function pose() {
+    dirty = true;
     for (const n of nodes) {
       const { part, base, dir, rest } = n.userData;
       n.position.copy(base).addScaledVector(dir, explodeT);
@@ -216,6 +226,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
 
   // Highlight the given part ids and fade the rest; [] resets. reframe=false keeps the camera still.
   function focus(ids, reframe = true) {
+    dirty = true;
     for (const n of nodes) {
       const on = ids.length === 0 || ids.includes(n.userData.part.id);
       for (const m of materialsOf(n)) {
@@ -245,7 +256,13 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     while (o && !o.userData.part) o = o.parent;
     return o?.userData.part ?? null;
   }
-  canvas.addEventListener("pointermove", (e) => onHover(hit(e), e));
+  // Finding the part under the pointer is slow on big models: once per frame at most, and not while dragging.
+  let over = null;
+  canvas.addEventListener("pointermove", ({ buttons, clientX, clientY, offsetX, offsetY }) => {
+    over = buttons ? null : { clientX, clientY, offsetX, offsetY };
+    if (buttons) onHover(null);
+  });
+  canvas.addEventListener("pointerleave", () => ((over = null), onHover(null)));
   let down = null;
   canvas.addEventListener("pointerdown", (e) => (down = [e.clientX, e.clientY]));
   canvas.addEventListener("pointerup", (e) => {
@@ -260,6 +277,7 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
     camera.updateProjectionMatrix();
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
+    dirty = true;
   }
   new ResizeObserver(resize).observe(canvas.parentElement);
 
@@ -276,7 +294,9 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
       controls.target.lerp(fly.look, still ? 1 : 0.08);
       if (camera.position.distanceTo(fly.pos) < 0.01) fly = null;
     }
-    controls.update();
+    if (over) onHover(hit(over), over), (over = null);
+    if (!controls.update() && !dirty) return;
+    dirty = false;
     draw();
     onFrame?.();
   });
@@ -305,7 +325,8 @@ export function createViewer(canvas, { onHover, onPick, onFrame }) {
   }
 
   const setRunning = (on) => (running = on);
+  const turn = (left, up) => (controls.rotateLeft(left), controls.rotateUp(up));
   const advance = (by) => ((angle += by), pose());
 
-  return { load, setExplode, setRunning, advance, focus, anchor, snapshot, setEmbedded, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
+  return { load, setExplode, setRunning, advance, turn, focus, anchor, snapshot, setEmbedded, setReducedMotion: (on) => (still = on), get explode() { return explodeT; } };
 }

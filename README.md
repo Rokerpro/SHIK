@@ -21,7 +21,7 @@ npm test
 ## Features
 
 - **Nine ready-made models:** laptop, car engine, human heart, quadcopter drone, bicycle, steam engine, pendulum clock, wind turbine and Moon phases. They're free and need no key. Claude built the last four with SHIK's own prompts, and their text was fact-checked.
-- **Explore the parts:** rotate the model, pull it apart with a slider, search for or click a part to read about it, or take the guided tour.
+- **Explore the parts:** rotate the model (drag, arrow keys or the turn buttons), pull it apart with a slider, search for or click a part to read about it, or take the guided tour.
 - **Build any topic:** type it, or photograph a textbook diagram or object, and Claude builds the scene with your Anthropic API key.
 - **Simple and Realistic modes:** Realistic shows four of the ready-made models as labeled real 3D models; the laptop is hand-built, and Claude drew the detail of the other four. For your own topics, it looks for a real model that shows the insides if you add a free Sketchfab token, and otherwise Claude adds detailed shapes.
 - **Run it:** press Run (or `R`) to watch the heart beat, the drone's propellers spin, the bicycle's pedals drive its wheels, and the Simple engine's pistons turn the crankshaft. Topics you build can run too, when the real thing has parts that move.
@@ -90,5 +90,6 @@ Limits: 100 models and 100 MB per account, 25 MB per model file (KV's value limi
 - **Checks:** GitHub Actions (`.github/workflows/ci.yml`) tests and builds every push, and checks every six hours that the live site answers. GitHub emails you when a run fails. It doesn't deploy.
 - **Logs:** requests and errors are in the Cloudflare dashboard, under Workers > shik > Observability.
 - **Undo a bad deploy:** `npx wrangler rollback -c worker/wrangler.toml`.
+- **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts, or sending saves in parallel, could still fill it. Saving then fails until models are deleted. Watch the KV size in the dashboard.
 - **Known limit:** the free plan allows 100,000 API requests a day for the whole site. Someone could use them up on purpose, which would stop saving and share links until midnight UTC; the ready-made models would keep working. The paid plan, or a custom domain with a rate-limit rule, fixes that.
 - **Privacy page:** `public/privacy.html`. Update it when what the site stores or sends changes.

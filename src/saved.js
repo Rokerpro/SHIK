@@ -13,9 +13,9 @@ const NONCE = "shik.nonce"; // proves a #login= link comes from a sign-in this t
 let token = null;
 const loaded = getSecret(SESSION).then((t) => (token = t), () => null);
 
-async function call(path, { auth = true, headers = {}, ...opts } = {}) {
+async function call(path, { auth = true, headers = {}, seconds = 30, ...opts } = {}) {
   await loaded;
-  const res = await fetch(API + path, { ...opts, headers: { ...headers, ...(auth && token ? { Authorization: `Bearer ${token}` } : {}) } });
+  const res = await fetch(API + path, { ...opts, signal: AbortSignal.timeout(seconds * 1000), headers: { ...headers, ...(auth && token ? { Authorization: `Bearer ${token}` } : {}) } });
   if (res.status === 401 && auth && token) await forget(); // session expired or signed out elsewhere
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Server error (${res.status}).`);
   return res;
@@ -72,7 +72,7 @@ export async function signOut() {
 
 // Deletes the account with every model saved to it.
 export async function deleteAccount() {
-  await call("/auth/me", { method: "DELETE" });
+  await call("/auth/me", { method: "DELETE", seconds: 120 });
   await forget();
 }
 
@@ -81,13 +81,13 @@ export async function saveModel({ glb, ...meta }) {
   const body = new FormData();
   body.set("meta", JSON.stringify(meta));
   if (glb) body.set("glb", new Blob([glb]));
-  return (await (await call("/models", { method: "POST", body })).json()).id;
+  return (await (await call("/models", { method: "POST", body, seconds: 180 })).json()).id;
 }
 export const listModels = async () => (await signedIn()) ? (await call("/models")).json() : [];
 export const deleteModel = (id) => call(`/models/${id}`, { method: "DELETE" });
 // Anyone with the id can open a model (that's the share link), so no account is needed.
 export async function getModel(id) {
   const rec = await (await call(`/models/${id}`, { auth: false })).json();
-  if (rec.glb) rec.glb = await (await call(`/models/${id}/glb`, { auth: false })).arrayBuffer();
+  if (rec.glb) rec.glb = await (await call(`/models/${id}/glb`, { auth: false, seconds: 180 })).arrayBuffer();
   return rec;
 }

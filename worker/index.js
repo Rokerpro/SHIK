@@ -22,7 +22,7 @@ const fail = (status, error) => json({ error }, status);
 const listOf = async (env, owner) => (await env.KV.get(`u/${owner}`, "json")) ?? [];
 
 async function create(req, env, owner) {
-  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: owner })).success) return fail(429, "Too many saves, try again in a minute.");
+  for (const key of [owner, req.headers.get("CF-Connecting-IP") ?? "?"]) if (env.UPLOADS && !(await env.UPLOADS.limit({ key })).success) return fail(429, "Too many saves, try again in a minute.");
   const len = +(req.headers.get("Content-Length") ?? 0);
   if (!(len > 0)) return fail(411, "The upload has no size."); // without one, the whole body would be read before any check
   if (len > LIMITS.meta + LIMITS.glb + 1e5) return fail(413, "Model too large.");
@@ -49,15 +49,19 @@ async function create(req, env, owner) {
   }
   const list = await listOf(env, owner);
   if (list.length >= LIMITS.perOwner) return fail(409, `You can save up to ${LIMITS.perOwner} models. Delete some first.`);
-  const bytes = metaText.length + (glbBuf?.byteLength ?? 0);
+  const { data, detail = null, plan = null, credit = null } = meta;
+  // The browser re-checks all of this when it opens a model (sanitizeScene, sanitizeDetail, assemble).
+  const record = new TextEncoder().encode(JSON.stringify({ title, data, detail, plan, credit, glb: !!glbBuf, owner }));
+  const bytes = record.byteLength + (glbBuf?.byteLength ?? 0);
   // Models saved before sizes were kept count as 0.
+  // shortcut: saves sent at the same moment can each pass this check, so a determined account can go over; the real
+  // fix is a store with transactions (D1 or a Durable Object), worth it if someone abuses this.
   if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > LIMITS.bytesPerOwner) return fail(409, `Your saved models can take up to ${LIMITS.bytesPerOwner / 1e6} MB. Delete some first.`);
 
   const id = crypto.randomUUID();
-  const { data, detail = null, plan = null, credit = null } = meta;
-  // The browser re-checks all of this when it opens a model (sanitizeScene, sanitizeDetail, assemble).
-  await env.KV.put(`m/${id}.json`, JSON.stringify({ title, data, detail, plan, credit, glb: !!glbBuf, owner }));
-  if (glbBuf) await env.KV.put(`m/${id}.glb`, glbBuf);
+  const tag = { metadata: { owner } }; // so deleting the account finds every model, even one missing from the list
+  await env.KV.put(`m/${id}.json`, record, tag);
+  if (glbBuf) await env.KV.put(`m/${id}.glb`, glbBuf, tag);
   await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title, bytes }]));
   return json({ id }, 201);
 }

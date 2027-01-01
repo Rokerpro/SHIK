@@ -18,6 +18,10 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-65 0 391 390%22><path fill=%22%233b5268%22 d=%22M0 162l130.5 76v152L0 314z%22/><path fill=%22%23667f95%22 d=%22M261 162l-130.5 76v152L261 314z%22/><path fill=%22%23e05a0a%22 d=%22M0 75l130.5 76v31L0 106z%22/><path fill=%22%23b84300%22 d=%22M261 75l-130.5 76v31L261 106z%22/><path fill=%22%23ff6a13%22 d=%22M130.5 0L261 75l-130.5 76L0 75z%22/></svg>">
 <script>
+  // With site data blocked, touching storage throws: settings then last until the page closes.
+  for (const k of ["localStorage", "sessionStorage"])
+    try { window[k].length; } catch { const m = new Map(); Object.defineProperty(window, k, { value: { getItem: (i) => m.get(i) ?? null, setItem: (i, v) => m.set(i, String(v)), removeItem: (i) => m.delete(i) } }); }
+  if (location.hash) document.documentElement.dataset.link = ""; // opening a model: don't show the landing page first
   // Before first paint, so the page never flashes the wrong theme. "auto" follows the device.
   { const t = localStorage.getItem("shik.theme") ?? "auto"; document.documentElement.dataset.theme = t === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t; }
   // For a few seconds after a deploy, some of Cloudflare's servers don't have the new main script yet: try again for
@@ -35,7 +39,7 @@
   :root { --bg:#0e0e10; --panel:#18181b; --field:#242428; --line:#38383d; --muted:#a8a8b0; --ink:#f4f4f5; --on-ink:#111113; --signal:#ff8a45; --tint:#33241a; --ok:#5fd3ae; --ok-bg:color-mix(in srgb, var(--ok) 14%, var(--panel)); --err:#ff9a90; --err-bg:color-mix(in srgb, var(--err) 14%, var(--panel)); --foot:#08080a; --track:#a8a8b059; --logo-l:#9c9ca4; --logo-r:#6e6e76; --shadow:0 10px 28px -6px #000a; --display:"Funnel Display Variable", system-ui, sans-serif; color-scheme:dark; }
   [data-theme="light"] { --bg:#e6ecf1; --panel:#ffffff; --field:#f1f5f8; --line:#d2dce4; --muted:#52667a; --ink:#0f2233; --on-ink:#ffffff; --signal:#ff6a13; --tint:#fff0e6; --ok:#0b7a5b; --ok-bg:#e3f4ee; --err:#b3261e; --err-bg:#fcebe9; --foot:#0f2233; --track:#52667a59; --logo-l:#3b5268; --logo-r:#263b4e; --shadow:0 10px 28px -6px #0f223333; color-scheme:light; }
   * { box-sizing:border-box; }
-  [hidden] { display:none !important; }
+  [hidden], [data-link] #landing, .nogl :is(#landing, aside, #controls, .tools, .turn, header > :not(.logo)) { display:none !important; }
   html, body { margin:0; height:100%; }
   body { -webkit-font-smoothing:antialiased; font:15px/1.45 "Funnel Sans Variable", system-ui, sans-serif; color:var(--ink); background:var(--bg); display:grid; grid-template:auto minmax(0,1fr) / minmax(0,1fr); height:100dvh; overflow:hidden; scrollbar-color:var(--line) transparent; }
   .body, #landing, #models-pop, dialog { scrollbar-width:thin; }
@@ -51,6 +55,7 @@
   .ghost { background:none; border-color:transparent; }
   .link { background:none; border:0; min-height:0; padding:0; } .link:hover { background:none; text-decoration:underline; }
   :focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+  :is(h2, p)[tabindex="-1"] { outline:none; } /* focused only by the page, as a starting point for the keyboard */
   .i { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none; }
   .icon { width:44px; padding:0; } .icon .i { width:24px; height:24px; }
   kbd { font:600 12px/1 "Funnel Sans Variable", sans-serif; color:var(--muted); background:var(--field); border:1px solid var(--line); border-radius:6px; min-width:28px; height:26px; padding:0 6px; display:inline-grid; place-items:center; }
@@ -138,6 +143,7 @@
   /* Viewer */
   .app { display:grid; grid-template-columns:minmax(0,1fr) 400px; min-height:0; }
   #stage { position:relative; min-height:0; overflow:hidden; }
+  .turn { position:absolute; z-index:1; bottom:108px; left:24px; } #turn-right { left:auto; right:24px; }
   .tools { position:absolute; z-index:1; top:20px; right:24px; display:flex; gap:12px; } .tools button { min-height:40px; padding:0 12px; font-size:14px; }
   aside { background:var(--panel); border-left:1px solid var(--line); min-height:0; display:grid; }
   #handle { display:none; }
@@ -292,7 +298,7 @@
     .body { padding:8px 20px 20px; } .foot { padding:0 20px 20px; border:0; } .foot button { min-height:52px; font-size:16px; } .foot.tips { display:none; }
     .pane h2 { font-size:25px; } #summary { font-size:15px; margin:6px 0 14px; } .search { margin:14px 0 8px; height:46px; } .search kbd, #q-opts kbd { display:none; } #parts li > button { min-height:44px; padding-block:10px; font-size:16px; } #parts .on::before { top:17px; }
     .cta { grid-template-columns:1fr 130px; } .cta button { min-height:50px; font-size:16px; }
-    #controls { bottom:12px; width:calc(100% - 24px); height:56px; padding:0 18px 0 6px; border-radius:14px; } .explode span, #mode { display:none; } aside[data-pane="quiz"] { max-height:62dvh; } #stage:has(+ aside[data-pane="quiz"]) #controls { display:none; } .tools { display:none; }
+    #controls { bottom:12px; width:calc(100% - 24px); height:56px; padding:0 18px 0 6px; border-radius:14px; } .explode span, #mode { display:none; } .turn { bottom:80px; left:12px; } #turn-right { right:12px; } aside[data-pane="quiz"] { max-height:62dvh; } #stage:has(+ aside[data-pane="quiz"]) #controls { display:none; } .tools { display:none; }
     #tour .panehead, #quiz .panehead { margin:0; } #tour h2, #quiz h2, #quiz .segs { display:none; } #tour .body { display:flex; flex-direction:column; } #t-segs { display:flex; order:-1; margin:4px 0 8px; } #t-segs i { height:5px; } #t-count { display:block; } #tour .panehead button, #quiz .panehead button { margin-left:auto; }
     #steps { margin:0; } #steps li:not(.now), #steps li::before, #steps button::before { display:none !important; } #steps .now { background:none; } #steps .now button { padding:0; font-size:26px; } #steps p { padding:6px 0 4px; font-size:16px; }
     #quiz .panehead { height:0; } #quiz .panehead button { position:relative; z-index:1; top:12px; } .qmeta { margin:4px 0 10px; } #q-score { margin-right:56px; } #q-text { font-size:20px; margin-bottom:14px; } #q-opts { gap:8px; } #q-opts button { min-height:50px; padding-left:16px; }
@@ -361,11 +367,12 @@
   </header>
   <div id="toast" role="status"><div hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg><span id="status"></span><button type="button" class="ghost icon" id="toast-x" aria-label="Dismiss"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div></div>
 
-  <main id="landing" hidden>
+  <main id="landing">
     <section class="hero">
       <div class="pitch">
         <h1>Take anything apart in 3D.</h1>
         <p class="lede">Name an object and SHIK builds it as a model you can turn around, pull open and learn part by part.</p>
+        <noscript><p><b>SHIK needs JavaScript to show its models.</b> Turn it on for this site, then reload the page.</p></noscript>
         <div id="hero-ask">
           <form id="gen" class="ask">
             <input id="topic" type="text" placeholder="What do you want to see inside?" aria-label="What do you want to see inside?" maxlength="300">
@@ -381,11 +388,11 @@
       <h2>Nine models, ready to open</h2>
       <p>Free to explore. You don’t need an account or a key.</p>
       <div class="cards" id="cards">
-        <button type="button" data-scene="laptop"><img src="./thumbs/laptop.webp" alt="" width="688" height="735"><b>Laptop</b><span>16 parts, 7-step tour</span></button>
-        <button type="button" data-scene="engine"><img src="./thumbs/engine.webp" alt="" width="813" height="708"><b>Car engine</b><span>12 parts, 8-step tour</span></button>
-        <button type="button" data-scene="heart"><img src="./thumbs/heart.webp" alt="" width="548" height="908"><b>Human heart</b><span>13 parts, 7-step tour</span></button>
-        <button type="button" data-scene="drone"><img src="./thumbs/drone.webp" alt="" width="728" height="443"><b>Quadcopter drone</b><span>10 parts, 7-step tour</span></button>
-        <button type="button" data-scene="bicycle"><img src="./thumbs/bicycle.webp" alt="" width="819" height="688"><b>Bicycle</b><span>10 parts, 7-step tour</span></button>
+        <button type="button" data-scene="laptop"><img src="./thumbs/laptop.webp" alt="" width="688" height="735" loading="lazy"><b>Laptop</b><span>16 parts, 7-step tour</span></button>
+        <button type="button" data-scene="engine"><img src="./thumbs/engine.webp" alt="" width="813" height="708" loading="lazy"><b>Car engine</b><span>12 parts, 8-step tour</span></button>
+        <button type="button" data-scene="heart"><img src="./thumbs/heart.webp" alt="" width="548" height="908" loading="lazy"><b>Human heart</b><span>13 parts, 7-step tour</span></button>
+        <button type="button" data-scene="drone"><img src="./thumbs/drone.webp" alt="" width="728" height="443" loading="lazy"><b>Quadcopter drone</b><span>10 parts, 7-step tour</span></button>
+        <button type="button" data-scene="bicycle"><img src="./thumbs/bicycle.webp" alt="" width="819" height="688" loading="lazy"><b>Bicycle</b><span>10 parts, 7-step tour</span></button>
       </div>
       <div class="cards more">
         <button type="button" data-scene="steam-engine"><img src="./thumbs/steam-engine.webp" alt="" width="586" height="480" loading="lazy"><b>Steam engine</b><span>30 parts, 7-step tour</span></button>
@@ -438,7 +445,7 @@
   <main class="app" id="app" hidden>
     <div id="stage">
       <div id="view">
-        <canvas id="canvas" aria-label="3D model. Drag to rotate, scroll to zoom, click a part to learn about it."></canvas>
+        <canvas id="canvas" role="img" aria-label="3D model. Drag to rotate, scroll to zoom, click a part to learn about it."></canvas>
         <div id="labels" aria-hidden="true"></div>
         <div id="tip" hidden></div>
       </div>
@@ -446,6 +453,8 @@
         <button type="button" id="share-btn" popovertarget="share-pop"><svg class="i" aria-hidden="true"><use href="#i-share"/></svg>Share</button>
         <button type="button" id="image-btn"><svg class="i" aria-hidden="true"><use href="#i-image"/></svg>Image</button>
       </div>
+      <button type="button" class="turn icon" id="turn-left" aria-label="Turn the model left" title="Turn left"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8c0 4-4 7-9 7-3.4 0-6.4-1.4-8-3.500M3.500 16.500l.3-5.200 5.200.5"/></svg></button>
+      <button type="button" class="turn icon" id="turn-right" aria-label="Turn the model right" title="Turn right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c0 4 4 7 9 7 3.4 0 6.4-1.4 8-3.500M20.500 16.500l-.3-5.200-5.200.5"/></svg></button>
       <div id="controls">
         <button type="button" id="play" class="primary" aria-label="Auto-explode (Space)" aria-pressed="false"><svg class="i p1" aria-hidden="true"><use href="#i-play"/></svg><svg class="i p2" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></button>
         <label class="explode"><span>Assembled</span><input id="explode" type="range" min="0" max="1" step="0.01" value="0.55" autocomplete="off" aria-label="Explode parts apart"><span>Exploded</span></label>
@@ -457,7 +466,7 @@
       <button type="button" id="handle" aria-label="Make the panel taller or shorter" aria-expanded="false"></button>
       <div class="pane" id="explore">
         <div class="body">
-          <h2 id="title"></h2>
+          <h2 id="title" tabindex="-1"></h2>
           <p id="summary"></p>
           <div class="cta">
             <button type="button" id="tour-start" class="primary"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Take the tour</button>
@@ -489,7 +498,7 @@
           <div class="panehead"><h2>Quiz</h2><button type="button" class="ghost" id="q-exit">Exit</button></div>
           <div class="segs" id="q-segs" aria-hidden="true"></div>
           <div class="qmeta"><span id="q-count"></span><span id="q-score"></span></div>
-          <p id="q-text"></p>
+          <p id="q-text" tabindex="-1"></p>
           <ul id="q-opts"></ul>
           <p id="q-feedback" aria-live="polite" hidden></p>
         </div>
@@ -538,7 +547,7 @@
         <div><dt><kbd>Space</kbd></dt><dd>Play or pause</dd></div><div><dt><kbd>E</kbd></dt><dd>Explode or assemble</dd></div>
         <div><dt><kbd>R</kbd></dt><dd>Run the model</dd></div>
         <div><dt><kbd>M</kbd></dt><dd>Simple or Realistic</dd></div><div><dt><kbd>T</kbd></dt><dd>Start the tour</dd></div>
-        <div><dt><kbd>← →</kbd></dt><dd>Move through the tour</dd></div><div><dt><kbd>Q</kbd></dt><dd>Start the quiz</dd></div>
+        <div><dt><kbd>← →</kbd></dt><dd>Move through the tour, or turn the model</dd></div><div><dt><kbd>Q</kbd></dt><dd>Start the quiz</dd></div>
         <div><dt><kbd>/</kbd></dt><dd>Search parts</dd></div><div><dt><kbd>D</kbd></dt><dd>Light or dark theme</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Leave tour or quiz</dd></div><div><dt><kbd>?</kbd></dt><dd>Open this panel</dd></div>
       </dl>
@@ -546,6 +555,7 @@
         <div class="seg" role="radiogroup" aria-label="Theme" id="theme-seg"><label><input type="radio" name="theme" value="auto">Auto</label><label><input type="radio" name="theme" value="light">Light</label><label><input type="radio" name="theme" value="dark">Dark</label></div>
       </div>
       <label class="pref"><span>Reduce motion<small>Turns off the camera glide and the explode animation.</small></span><input type="checkbox" role="switch" id="reduce"></label>
+      <label class="pref"><span>Single-key shortcuts<small>Turn off if they get in the way of speech input.</small></span><input type="checkbox" role="switch" id="keys"></label>
       <p>With a screen reader, every part is a button, and tour steps and quiz answers are read aloud.</p>
     </form>
   </dialog>

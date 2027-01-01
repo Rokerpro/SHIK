@@ -45,6 +45,7 @@ const hooks = {
     else if (!quiz) select(part);
   },
   onFrame: () => placeCallouts(),
+  onLost: (lost) => status(lost ? "The graphics card stopped responding. The model should come back in a moment; if not, reload the page." : "", "err"),
 };
 let viewer;
 try {
@@ -52,6 +53,8 @@ try {
 } catch (e) {
   const msg = el("p", "Your browser or device can't show 3D right now (WebGL is off or unsupported). Try another browser, or turn on hardware acceleration.");
   msg.id = "nogl";
+  msg.role = "alert";
+  document.body.classList.add("nogl");
   $("canvas").replaceWith(msg);
   document.body.dataset.view = "app";
   $("app").hidden = false;
@@ -63,6 +66,7 @@ try {
 const popovers = () => document.querySelectorAll("[popover]:popover-open").forEach((p) => p.hidePopover());
 function view(name) {
   const was = document.body.dataset.view;
+  delete document.documentElement.dataset.link; // set by index.html while a link is still opening
   document.body.dataset.view = name;
   for (const id of ["landing", "building", "auth", "app"]) $(id).hidden = id !== name;
   const home = name === "landing";
@@ -73,8 +77,15 @@ function view(name) {
   viewer.setEmbedded(home);
   popovers();
   if (name !== "app") $("models-label").textContent = "Models";
+  document.title = name === "app" ? `${scene.title} | SHIK` : "SHIK: see how things work";
   if (name !== was) stopAnim(), ($("tip").hidden = true);
   if (name === "app" && was !== "app") setExplode(0.55); // partly open, so the insides show
+}
+
+// When the focused control goes away or is switched off, the keyboard would start again from the top of the page.
+function catchFocus(node) {
+  const at = document.activeElement;
+  if (!at || at === document.body || at.disabled || !at.checkVisibility()) node.focus({ preventScroll: true });
 }
 
 // Mark the ready-made model on screen in the models menu (none for generated scenes).
@@ -162,7 +173,7 @@ function pane(name) {
 function renderTour() {
   const t = scene.tour;
   $("tour-start").hidden = !t.length;
-  if (step < 0) return pane("explore");
+  if (step < 0) return pane("explore"), catchFocus($("title"));
   pane("tour");
   $("steps").replaceChildren(
     ...t.map((s, i) => {
@@ -181,6 +192,7 @@ function renderTour() {
   $("tour-live").textContent = `Step ${step + 1} of ${t.length}. ${t[step].title}. ${t[step].text}`;
   $("prev").disabled = step === 0;
   $("next").textContent = step === t.length - 1 ? "Finish" : `Next: ${t[step + 1].title}`;
+  catchFocus($("next")); // #tour-live reads the step out
 }
 
 // Realistic mode: detailed models where we have them, simple shapes (with studio lighting) elsewhere.
@@ -228,7 +240,7 @@ function show(data, key = null, real = null) {
   $("credit").hidden = !c;
   if (c) {
     // Library links come from Sketchfab's API: only ever link to https://sketchfab.com (or our own credits' sites).
-    const url = URL.parse(c.url ?? "");
+    const url = URL.canParse(c.url ?? "") ? new URL(c.url) : null;
     const safe = url?.protocol === "https:" && (url.hostname === "sketchfab.com" || url.hostname.endsWith(".sketchfab.com") || url.hostname === "lifesciencedb.jp");
     const a = el(safe ? "a" : "span", `"${c.name}"`);
     if (safe) Object.assign(a, { href: url.href, target: "_blank", rel: "noopener noreferrer" });
@@ -436,6 +448,7 @@ function startQuiz() {
 function endQuiz() {
   quiz = null;
   pane("explore");
+  catchFocus($("title"));
   viewer.focus((lastFocus = []));
 }
 function renderQuestion() {
@@ -458,6 +471,7 @@ function renderQuestion() {
   $("q-next").textContent = i + 1 < qs.length ? "Next question" : "Finish";
   $("q-next").disabled = true;
   $("q-score").textContent = `${quiz.score} right so far`;
+  $("q-text").focus({ preventScroll: true }); // so a screen reader reads the new question
   viewer.focus((lastFocus = [q.part.id]));
 }
 function answer(p) {
@@ -519,12 +533,21 @@ motionQuery.onchange = applyMotion;
 $("reduce").onchange = (e) => (localStorage.setItem("shik.reduce", e.target.checked ? "1" : "0"), applyMotion());
 applyMotion();
 
+// Single-key shortcuts can be turned off: they misfire with speech input.
+$("keys").checked = localStorage.getItem("shik.keys") !== "0";
+$("keys").onchange = (e) => localStorage.setItem("shik.keys", e.target.checked ? "1" : "0");
+
 document.querySelectorAll("[data-help]").forEach((b) => (b.onclick = (e) => (e.preventDefault(), $("help").showModal())));
 document.querySelectorAll("[data-goto]").forEach((a) => (a.onclick = (e) => {
   e.preventDefault(); // the hash is for scenes, so scroll without it
   popovers();
   $(a.dataset.goto).scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
 }));
+
+// Turning the model without dragging: buttons and arrow keys.
+const TURN = Math.PI / 6;
+$("turn-left").onclick = () => viewer.turn(-TURN, 0);
+$("turn-right").onclick = () => viewer.turn(TURN, 0);
 
 // --- Keyboard shortcuts (press ? for the list) ---
 addEventListener("keydown", (e) => {
@@ -534,8 +557,9 @@ addEventListener("keydown", (e) => {
     return;
   }
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k.length === 1 && k !== " " && !$("keys").checked) return;
   if (k === "?") return $("help").showModal();
-  if (k === "d") return $("theme-btn").click();
+  if (k === "d" && !quiz) return $("theme-btn").click();
   if (!scene || $("app").hidden) return;
   if (quiz) {
     const n = "abcd1234".indexOf(k) % 4;
@@ -544,8 +568,10 @@ addEventListener("keydown", (e) => {
     if (k === "Escape") return endQuiz();
   }
   const act = {
-    ArrowRight: () => step >= 0 && $("next").click(),
-    ArrowLeft: () => step > 0 && $("prev").click(),
+    ArrowRight: () => (step >= 0 ? $("next").click() : viewer.turn(TURN, 0)),
+    ArrowLeft: () => (step >= 0 ? $("prev").click() : viewer.turn(-TURN, 0)),
+    ArrowUp: () => viewer.turn(0, -TURN / 2),
+    ArrowDown: () => viewer.turn(0, TURN / 2),
     Escape: () => (step >= 0 ? goStep(-1) : select(null)),
     " ": () => $("play").click(),
     r: () => !$("run").hidden && $("run").click(),
@@ -556,6 +582,7 @@ addEventListener("keydown", (e) => {
     m: () => !$("mode").hidden && otherMode(),
   }[k];
   if (!act || (k === " " && e.target.matches("button, a"))) return; // Space on a focused button presses it
+  if (k.startsWith("Arrow") && e.target.closest("input, aside")) return; // arrows move the slider and scroll the panel
   e.preventDefault();
   act();
 });
@@ -645,6 +672,11 @@ $("forget").onclick = () => {
 
 let busy = false;
 const waitForWork = () => busy && (status("Still working on your model. Try again when it's done.", "busy"), true);
+// A model that cost money and has no link is gone once something replaces it.
+const hasUnsaved = () => !!built && !linkOf(built);
+const wouldLose = () => hasUnsaved() && !confirm(`"${built.rec.title}" isn't saved, so you'd lose it. Go on anyway?`);
+let signingIn = false; // the unsaved model is kept for after that
+addEventListener("beforeunload", (e) => (busy || (hasUnsaved() && !signingIn)) && e.preventDefault());
 // While Claude changes the model on screen or adds detail to it.
 function working(on) {
   busy = on;
@@ -674,9 +706,10 @@ $("photo").onchange = async () => {
 $("gen").onsubmit = async (e) => {
   e.preventDefault();
   let topic = $("topic").value.trim();
-  if ((!topic && !photo) || waitForWork()) return;
+  if ((!topic && !photo) || waitForWork() || wouldLose()) return;
+  busy = true; // before the first wait, so a quick second press can't pay twice
   const apiKey = await getSecret(KEY).catch(() => null);
-  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  if (!apiKey) return (busy = false), status("Add your Anthropic API key first.", "err"), openSettings();
   useSavedMode();
   busy = $("go").disabled = true;
   $("go").textContent = "Building";
@@ -765,8 +798,9 @@ const costNote = (usd) => `Cost ${usd < 0.01 ? "under $0.01" : `about $${usd.toF
 // On request, Claude swaps each simple shape of the diagram on screen for realistic detail.
 $("detail").onclick = async () => {
   if (busy || !genRec) return;
+  busy = true;
   const apiKey = await getSecret(KEY).catch(() => null);
-  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  if (!apiKey) return (busy = false), status("Add your Anthropic API key first.", "err"), openSettings();
   const g = genRec;
   const n = shown;
   working(true);
@@ -803,8 +837,9 @@ $("refine").onsubmit = async (e) => {
   e.preventDefault();
   const request = $("refine-q").value.trim();
   if (!request || busy || !genRec) return;
+  busy = true;
   const apiKey = await getSecret(KEY).catch(() => null);
-  if (!apiKey) return status("Add your Anthropic API key first.", "err"), openSettings();
+  if (!apiKey) return (busy = false), status("Add your Anthropic API key first.", "err"), openSettings();
   const prev = genRec;
   const { data: old, detail } = prev.rec;
   const n = shown;
@@ -857,19 +892,20 @@ async function goTo(g, msg) {
 
 $("examples").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
-  if (b) popovers(), waitForWork() || (location.hash = b.dataset.scene);
+  if (b) popovers(), waitForWork() || wouldLose() || (location.hash = b.dataset.scene);
 };
 
 // The user's saved models (on our server, see saved.js): listed in the models menu, each with a delete button.
 async function renderSaved() {
   if (!hasBackend) return;
-  const list = await listModels().catch((e) => (console.error(e), [])); // server down: just show nothing
+  const list = await listModels().catch((e) => (console.error(e), null));
+  if (!list) return status("Couldn't load your saved models. They're safe; reload the page to try again.", "err");
   $("saved-box").hidden = !list.length;
   $("saved").replaceChildren(
     ...list.map(({ id, title }) => {
       const open = el("button", title);
       open.type = "button";
-      open.onclick = () => (popovers(), openSaved(id));
+      open.onclick = () => (popovers(), wouldLose() || openSaved(id));
       const del = el("button");
       del.append(icon("trash"));
       Object.assign(del, { type: "button", title: `Delete "${title}"` });
@@ -916,7 +952,7 @@ async function openSaved(id) {
     status("");
   } catch (e) {
     console.error(e);
-    if (n === shown) status(/import/i.test(e.message) ? e.message : `Couldn't open that model (${e.message})`, "err");
+    if (n === shown) landIfBlank(), status(/import/i.test(e.message) ? e.message : `Couldn't open that model (${e.message})`, "err");
   } finally {
     if (opening === id) opening = null;
   }
@@ -943,11 +979,12 @@ document.querySelector(".providers").onclick = async (e) => {
       console.error(err);
       if (!confirm("This browser can't keep your unsaved model while you sign in, so you'd lose it. Sign in anyway?")) return;
     }
+  signingIn = true;
   signIn(b.dataset.provider, returnTo);
 };
 async function renderAccount() {
   if (!hasBackend) return;
-  const user = await me().catch(() => null);
+  const user = await me().catch(async () => ((await signedIn()) ? { name: "Account" } : null)); // server down: still signed in
   $("signin-btn").hidden = $("m-signin").hidden = !!user;
   $("account-btn").hidden = !user;
   if (!user) return;
@@ -1017,6 +1054,8 @@ async function openLanding() {
     console.error(e); // the still stays up
   }
 }
+// A link that fails to open when the page has just loaded leaves nothing on screen.
+const landIfBlank = () => "link" in document.documentElement.dataset && openLanding();
 // Remember the scene on screen, so signing in comes back to it.
 addEventListener("hashchange", (e) => {
   const was = new URL(e.oldURL).hash;
@@ -1024,7 +1063,7 @@ addEventListener("hashchange", (e) => {
 });
 $("models").onclick = (e) => {
   const b = e.target.closest("button[data-scene]");
-  if (b && !waitForWork()) location.hash = b.dataset.scene;
+  if (b && !waitForWork() && !wouldLose()) location.hash = b.dataset.scene;
 };
 
 // Built-in scene: the hand-built version right away, then the real model in Realistic mode once it has loaded.
@@ -1054,12 +1093,12 @@ async function openReady(key) {
     if (await present({ rec: { title: data.title, data, detail }, key }, n)) setExplode(explode), status("");
   } catch (e) {
     console.error(e);
-    if (n === shown) status(`Couldn't open that model (${e.message})`, "err");
+    if (n === shown) landIfBlank(), status(`Couldn't open that model (${e.message})`, "err");
   }
 }
 addEventListener("hashchange", fromHash);
 (async () => {
-  const back = hasBackend && (await finishSignIn((name, n) => confirm(`Move the ${n} model${n > 1 ? "s" : ""} saved in this browser into ${name}'s account?`)));
+  const back = hasBackend && (await finishSignIn((name, n) => confirm(`Move the ${n} model${n > 1 ? "s" : ""} saved in this browser into ${name}'s account?`)).catch((e) => (console.error(e), { error: "Sign-in didn't finish. Please try again." })));
   const kept = await takeUnsaved().catch((e) => (console.error(e), null));
   const restored = kept && (await present(kept, shown).catch((e) => (console.error(e), false)));
   if (!restored) fromHash();
@@ -1070,7 +1109,11 @@ addEventListener("hashchange", fromHash);
   renderAccount();
   renderSaved();
   if (hasBackend) {
-    const on = await providers().catch(() => []);
+    const on = await providers().catch((e) => {
+      console.error(e);
+      $("auth-none").textContent = "Couldn't reach the server. Check your connection, then reload the page.";
+      return [];
+    });
     document.querySelectorAll(".providers button").forEach((b) => (b.hidden = !on.includes(b.dataset.provider)));
     $("auth-none").hidden = on.length > 0;
   }

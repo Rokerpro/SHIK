@@ -129,16 +129,19 @@ async function claim(req, env, session, listOf) {
   return json({ moved: models.length });
 }
 
-// The list goes last, so if this stops halfway (KV has a daily delete limit) trying again finishes the job.
+// Signs out every device first, so nothing new is saved meanwhile. The list goes last: if this stops halfway (KV has a
+// daily delete limit), signing in and deleting again finishes the job.
 async function deleteAccount(env, owner, listOf) {
-  await Promise.all(
-    (await listOf(env, owner)).map(async ({ id }) => {
-      if ((await env.KV.get(`m/${id}.json`, "json"))?.glb) await env.KV.delete(`m/${id}.glb`);
-      await env.KV.delete(`m/${id}.json`);
-    }),
-  );
+  await env.KV.put(`r/${owner}`, String(Date.now()), { expirationTtl: SESSION_TTL });
+  const keys = new Set((await listOf(env, owner)).flatMap(({ id }) => [`m/${id}.json`, `m/${id}.glb`]));
+  // The list can miss a model when two were saved at once, so look through the stored ones too.
+  // shortcut: reads every model's key, 1,000 at a time; keep an index per owner once there are tens of thousands.
+  for (let page = { cursor: undefined }; page; page = page.list_complete ? null : page) {
+    page = await env.KV.list({ prefix: "m/", cursor: page.cursor });
+    for (const { name, metadata } of page.keys) if (metadata?.owner === owner) keys.add(name);
+  }
+  await Promise.all([...keys].map((k) => env.KV.delete(k)));
   await env.KV.delete(`u/${owner}`);
-  await env.KV.put(`r/${owner}`, String(Date.now()), { expirationTtl: SESSION_TTL }); // signs out the other devices too
 }
 
 export async function authRoute(req, env, [provider, sub], listOf) {
