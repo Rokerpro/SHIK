@@ -26,8 +26,7 @@ let scene = null;
 let sceneKey = null; // built-in scene key, null for generated scenes
 let step = -1; // -1 = free explore, otherwise tour step index
 let lastFocus = [];
-const savedMode = () => localStorage.getItem("shik.mode") ?? "realistic";
-let mode = savedMode();
+let mode = localStorage.getItem("shik.mode") ?? "realistic";
 
 const hooks = {
   onHover(part, e) {
@@ -225,7 +224,6 @@ $("mode").onclick = (e) => {
   reload();
 };
 renderMode();
-const useSavedMode = () => ((mode = savedMode()), renderMode());
 
 // real: { builders, credit } for a real model (downloaded, or built-in in Realistic mode)
 let shown = 0; // counts show() calls, so a slow model load can't replace a newer scene
@@ -391,13 +389,6 @@ function setRunning(on) {
   $("run").ariaPressed = String(on);
 }
 $("run").onclick = () => {
-  if (mode !== "simple" && MODELS[sceneKey] && !MODELS[sceneKey].motion) {
-    if (quiz || step >= 0) return status("This realistic model can't show its inside moving. Switch to Simple first.", "err"); // switching here would end the quiz or tour
-    mode = "simple"; // for this scene only: fromHash and the others go back to the saved mode
-    renderMode();
-    show(SCENES[sceneKey], sceneKey);
-    status("Switched to Simple: this realistic model can't show its inside moving.");
-  }
   if (reduce) return viewer.advance(Math.PI / 4); // no looping motion: each press moves it on a little
   setRunning($("run").ariaPressed !== "true");
 };
@@ -710,7 +701,6 @@ $("gen").onsubmit = async (e) => {
   busy = true; // before the first wait, so a quick second press can't pay twice
   const apiKey = await getSecret(KEY).catch(() => null);
   if (!apiKey) return (busy = false), status("Add your Anthropic API key first.", "err"), openSettings();
-  useSavedMode();
   busy = $("go").disabled = true;
   $("go").textContent = "Building";
   status("");
@@ -934,7 +924,6 @@ async function present(g, n) {
 // Open a saved model: one of the user's, or anyone's through a share link (#m/<id>).
 async function openSaved(id) {
   if (waitForWork()) return;
-  useSavedMode();
   const n = ++shown; // claims the screen now, so an older pending load can't replace this one
   opening = id;
   try {
@@ -1018,7 +1007,6 @@ $("delete-account").onclick = async () => {
 
 // Built-in scenes have shareable links: #engine, #heart, ... and saved models #m/<id>.
 function fromHash() {
-  useSavedMode();
   const key = location.hash.slice(1);
   const s = Object.hasOwn(SCENES, key) ? SCENES[key] : null; // not "#constructor" etc.
   if (s) return status(""), markChip(key), openBuiltin(key);

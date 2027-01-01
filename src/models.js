@@ -12,6 +12,7 @@ const sketchfab = (name, author, url) => ({ name, author, license: "CC BY 4.0", 
 
 const spin = (speed) => () => (a) => ({ turn: [0, speed * a, 0] }); // around the upright axis
 const roll = (speed) => () => (a) => ({ turn: [0, 0, -speed * a] }); // forward, toward +x
+const belted = (speed) => () => (a) => ({ turn: [speed * a, 0, 0] }); // the engine's front faces -x: clockwise seen from there
 const squeeze = (step, amount) => () => (a) => ({ scale: Array(3).fill(1 - amount * beat(a)[step]) });
 const GEARING = 7.1 / 2.1; // the bicycle's front gear is this many times bigger than its back gear
 
@@ -56,6 +57,18 @@ export const MODELS = {
 
   engine: {
     credit: sketchfab("Blown 454 cid V8", "Jorma Rysky", "https://sketchfab.com/3d-models/blown-454-cid-v8-b7a63eeaa12d4c1d93324a4c09fc79c7"),
+    motion: [
+      // A pulley half as big as the crankshaft's turns twice as fast. Measured where the belts run; all of them are inside their belt's loop.
+      [/Crankshaft_Pulley/, /Crankshaft_Pulley/, belted(1)],
+      [/Waterpump_Pulley/, /Waterpump_Pulley/, belted(1.27)],
+      [/Alternator_Pulley/, /Alternator_Pulley/, belted(2.6)],
+      [/Steering_Pump_Pulley/, /Steering_Pump_Pulley/, belted(1.8)],
+      [/BlowerPuley/, /BlowerPuley/, belted(1.85)],
+      [/Adjustment_Pulley/, /Adjustment_Pulley/, belted(1.8)],
+      // Two electric fans, turning the way their blades push air back through the radiator.
+      [/Radiator_Fan_Chevy/, /Radiator_Fan_Chevy/, belted(-3)],
+      [/Radiator_fan_Chevy/, /Radiator_fan_Chevy/, belted(-3)],
+    ],
     omit: [/Dragster_Fueltank/, /FuelSystem_Pipes/, /HotFoot/, /Tacho/, /Accelerator_Wire/, /Ignition_Switch/],
     title: "How a car engine works",
     summary: "A supercharged V8 drag-racing engine. Eight cylinders burn fuel and air; the explosions push pistons that turn the crankshaft, and that spin drives the car.",
@@ -75,11 +88,11 @@ export const MODELS = {
     ],
     tour: [
       ["The big picture", "This is a real V8 drag-racing engine. Fuel and air burn inside eight cylinders, and those small explosions are turned into spinning motion.", []],
-      ["Where the power is made", "Inside the block, each piston goes down (sucks in fuel and air), up (squeezes it), gets pushed down by the explosion, then up again to push the exhaust out. These four strokes turn the crankshaft.", ["block"]],
+      ["Where the power is made", "Inside the block, each piston goes down (sucks in fuel and air), up (squeezes it), gets pushed down by the explosion, then up again to push the exhaust out. These four strokes turn the crankshaft. This model is closed, so switch to Simple and press Run to watch the pistons.", ["block"]],
       ["Breathing in", "Air enters through the scoop, the carburetors add fuel, and the supercharger forces the mixture into the cylinders under pressure for extra power.", ["intake", "supercharger"]],
       ["The spark", "The ignition sends a spark to each cylinder at exactly the right moment, lighting the squeezed fuel and air.", ["ignition"]],
       ["Breathing out", "The burnt gases leave through the exhaust headers.", ["exhaust"]],
-      ["Sharing the spin", "Belts carry the crankshaft's spin to the supercharger, water pump, alternator and power-steering pump.", ["crank-pulley", "belts", "alternator", "steering-pump"]],
+      ["Sharing the spin", "Belts carry the crankshaft's spin to the supercharger, water pump, alternator and power-steering pump. Press Run to see it: the smaller the pulley, the faster it turns.", ["crank-pulley", "belts", "alternator", "steering-pump"]],
       ["Keeping cool", "Burning fuel makes a lot of heat. Coolant carries it from the block to the radiator, where the fan blows it away.", ["cooling"]],
       ["To the wheels", "Finally the transmission picks a gear and sends the spin on toward the wheels.", ["transmission"]],
     ],

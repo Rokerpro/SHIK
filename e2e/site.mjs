@@ -75,6 +75,23 @@ async function drawn(page) {
   for (const end = Date.now() + 60000; Date.now() < end; await page.waitForTimeout(500)) if ((await page.screenshot({ clip })).length > 6000) return;
   assert.fail("the 3D view stayed empty");
 }
+// Runs the model for a moment and checks that it stopped in another position than it started in.
+async function runs(page) {
+  const view = async () => {
+    for (let last = null; ; await page.waitForTimeout(1000)) {
+      const now = (await page.screenshot()).toString("base64");
+      if (now === last) return now; // nothing moves or fades anymore
+      last = now;
+    }
+  };
+  const before = await view();
+  await page.click("#run");
+  await page.waitForSelector('#run[aria-pressed="true"]');
+  await page.waitForTimeout(1000);
+  await page.click("#run");
+  await page.mouse.move(0, 0);
+  assert.notEqual(await view(), before, "nothing moved");
+}
 const opened = async (page) => {
   await page.waitForFunction(() => document.body.dataset.view === "app" && document.querySelector("#parts li"));
   await drawn(page);
@@ -90,10 +107,15 @@ for (const key of [...Object.keys(SCENES), ...Object.keys(READY)])
   await check(key, `#${key}`, DESKTOP, async (page) => {
     await opened(page);
     if (key === "laptop") return assert.ok(await page.locator("#run").isHidden(), "the laptop has nothing to run");
-    await page.click("#run");
-    await page.waitForSelector('#run[aria-pressed="true"]');
-    await page.click("#run");
+    await page.mouse.move(0, 0);
+    await runs(page);
   });
+await check("engine pulleys", "#engine", DESKTOP, async (page) => {
+  await opened(page);
+  await page.click('#parts [data-id="belts"]');
+  await page.mouse.move(0, 0);
+  await runs(page);
+});
 await check("steam-engine phone", "#steam-engine", PHONE, opened);
 await check("part, question without a key", "#heart", DESKTOP, async (page) => {
   await opened(page);
