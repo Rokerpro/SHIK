@@ -2,7 +2,7 @@
 
 **Live:** <https://shik.roneshmhr123.workers.dev>
 
-**No login needed:** open the demo and pick any of the nine ready-made models. Signing in with GitHub is only for saving models you build, and building your own topic needs an Anthropic API key.
+**No login needed:** open the demo and pick any of the nine ready-made models. To build your own topic, add an Anthropic API key, or press **Build free as a guest** while free builds last. Guests can save and share models too; GitHub sign-in is only for keeping them longer than 30 days.
 
 See how things work, in 3D. Explore an explodable 3D model with clickable, labeled parts and a guided tour. Nine ready-made models are free; type any other topic to generate one with your own Claude API key.
 
@@ -28,7 +28,7 @@ npm test
 - **Change a model you built:** type a request such as "add a turbocharger". Claude sends back only what changes, so it costs less than a new build. The version before it is kept, and Undo goes back to it.
 - **Ask about a part:** select a part, type a question, and Claude answers in a few sentences with your key and lights up the other parts it mentions.
 - **Quiz mode:** questions are made from the scene's parts, with no API call.
-- **Saved models:** sign in with GitHub to keep the models you build on any device. Anyone with a model's share link can open it; only its owner can delete it.
+- **Saved models:** sign in with GitHub to keep the models you build on any device, or continue as a guest to keep them for 30 days in one browser. Anyone with a model's share link can open it; only its owner can delete it.
 - **PNG export, light and dark themes, a phone layout and keyboard shortcuts** (press `?`).
 - **Encrypted keys:** your Anthropic key and Sketchfab token are stored AES-256-GCM encrypted in your browser (`src/vault.js`). Code running inside the page could still use them, since the page has to decrypt them to call the APIs.
 - **No generated code:** Claude returns scene data that is checked before rendering, so nothing it writes runs in the page.
@@ -69,9 +69,9 @@ npm run deploy:cf                               # rebuild and deploy with saving
 npm run dev:api                                  # local API on :8787 (run dev with VITE_API=http://localhost:8787)
 ```
 
-### Accounts (GitHub sign-in)
+### Accounts (GitHub sign-in, or guest)
 
-Saving needs an account. The Worker runs the OAuth flow (`worker/auth.js`), so the client secret lives only in the Worker. Register a GitHub OAuth app, with the callback URL pointing at the Worker:
+Saving needs an account. **Continue as a guest** makes one with no login and needs no setup. The Worker runs the OAuth flow (`worker/auth.js`), so the client secret lives only in the Worker. Register a GitHub OAuth app, with the callback URL pointing at the Worker:
 
 - **GitHub:** github.com → Settings → Developer settings → OAuth Apps → New. Homepage: `<your-worker-url>`. Callback: `<your-worker-url>/auth/github/callback`.
 
@@ -84,7 +84,7 @@ GitHub shows on the sign-in page only once both secrets are set. Sessions last 3
 
 ### Free builds (temporary, for reviewers)
 
-One free build per account and five in all, on the site owner's Anthropic key (`worker/free.js`). They're off until the key is set, and off again once it's deleted:
+One free build per account (for guests, per IP address) and five in all (`TOTAL`), on the site owner's Anthropic key (`worker/free.js`). They're off until the key is set, and off again once it's deleted:
 
 ```bash
 npx wrangler secret put ANTHROPIC_API_KEY -c worker/wrangler.toml      # on
@@ -93,7 +93,7 @@ npx wrangler secret delete ANTHROPIC_API_KEY -c worker/wrangler.toml   # off
 
 ### Limits
 
-100 models and 100 MB per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
+100 models and 100 MB per account (5 MB for guests, deleted after 30 days), 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
 
 ## Running it in production
 
@@ -102,6 +102,6 @@ npx wrangler secret delete ANTHROPIC_API_KEY -c worker/wrangler.toml   # off
 - **See the site without opening it:** every push also opens the whole site in a browser on GitHub's machines (`e2e/site.mjs`). Open the run under the repo's Actions tab and download "pictures" at the bottom. To run it on any branch: push the branch and open a pull request.
 - **Logs:** requests and errors are in the Cloudflare dashboard, under Workers > shik > Observability.
 - **Undo a bad deploy:** `npx wrangler rollback -c worker/wrangler.toml`.
-- **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts, or sending saves in parallel, could still fill it. Saving then fails until models are deleted. Watch the KV size in the dashboard.
+- **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts or many guest ones, or sending saves in parallel, could still fill it. Saving then fails until models are deleted. Watch the KV size in the dashboard.
 - **Known limit:** the free plan allows 100,000 API requests a day for the whole site. Someone could use them up on purpose, which would stop saving and share links until midnight UTC; the ready-made models would keep working. The paid plan, or a custom domain with a rate-limit rule, fixes that.
 - **Privacy page:** `public/privacy.html`. Update it when what the site stores or sends changes.

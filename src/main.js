@@ -625,10 +625,9 @@ function buildStep(doing, done = doing) {
 // Tells people who can still get a free build, next to the topic box.
 const showFree = async () => ($("free-note").hidden = !(await freeLeft()));
 $("free-signin").onclick = () => {
-  sessionStorage.setItem(TOPIC, $("topic").value); // still there after signing in
-  $("settings").close();
-  status("");
-  location.hash = "signin";
+  sessionStorage.setItem(TOPIC, $("topic").value); // still there when the page comes back
+  signingIn = true;
+  signIn("guest");
 };
 
 async function openSettings(offerFree = false) {
@@ -712,7 +711,7 @@ $("gen").onsubmit = async (e) => {
   const apiKey = await getSecret(KEY).catch(() => null);
   const left = !apiKey && !photo && (await freeLeft()); // a photo takes an extra step that free builds don't have
   const free = left ? await freeServer() : null;
-  if (!apiKey && !free) return (busy = false), status(left ? "Sign in for a free build, or add your Anthropic API key." : "Add your Anthropic API key first.", "err"), openSettings(left);
+  if (!apiKey && !free) return (busy = false), status(left ? "Build this one free as a guest, or add your Anthropic API key." : "Add your Anthropic API key first.", "err"), openSettings(left);
   busy = $("go").disabled = true;
   $("go").textContent = "Building";
   status("");
@@ -959,7 +958,7 @@ async function openSaved(id) {
     if (opening === id) opening = null;
   }
 }
-// --- Accounts (sign in with Google or GitHub; see saved.js and worker/auth.js) ---
+// --- Accounts (sign in with Google or GitHub, or as a guest; see saved.js and worker/auth.js) ---
 function showAuth(kind) {
   const up = kind === "signup";
   $("auth-title").textContent = up ? "Sign up for SHIK" : "Sign in to SHIK";
@@ -995,7 +994,9 @@ async function renderAccount() {
   $("initial").hidden = !!user.avatar;
   $("initial").textContent = (user.name || "A")[0].toUpperCase();
   if (user.avatar) $("avatar").src = user.avatar;
-  $("account-via").textContent = `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
+  const guest = user.provider === "guest";
+  $("signout").hidden = guest; // there's no way back into a guest account, so it only offers Delete account
+  $("account-via").textContent = guest ? "You're a guest. Your models and their share links last 30 days, and only this browser can manage them." : `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
 }
 $("signout").onclick = async () => {
   popovers();

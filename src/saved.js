@@ -1,6 +1,6 @@
 // The user's generated models, stored by our backend (worker/) so they follow the user across devices
 // and each one has a share link. A record: { title, data } for a diagram, plus detail (realistic shapes)
-// or { glb, plan, credit } for a library model. Saving needs an account: sign in with Google or GitHub.
+// or { glb, plan, credit } for a library model. Saving needs an account: sign in with Google or GitHub, or as a guest.
 import { getSecret, setSecret } from "./vault.js";
 
 const API = import.meta.env.VITE_API ?? ""; // set at build time; empty = saving and accounts are off
@@ -27,7 +27,7 @@ export const signedIn = async () => (await loaded, !!token);
 export const providers = async () => (hasBackend ? (await call("/auth/providers", { auth: false })).json() : []);
 export const me = async () => (await signedIn()) ? (await call("/auth/me")).json().catch(() => null) : null;
 
-// Off to Google/GitHub; they send the browser back here with #login=<token>.
+// Off to Google/GitHub (or just our server, for a guest); they send the browser back here with #login=<token>.
 export function signIn(provider, returnHash = "") {
   const nonce = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(RETURN, returnHash);
@@ -55,7 +55,7 @@ export async function finishSignIn(confirm) {
   if (!old) return { hash };
   const [user, { count } = {}] = await Promise.all([me(), call("/auth/claim", { headers: { "X-Sync-Code": old } }).then((r) => r.json(), () => ({}))]);
   if (!count) localStorage.removeItem(OLD_SYNC); // nothing was ever saved under it
-  else if (user && confirm(user.name, count))
+  else if (user && user.provider !== "guest" && confirm(user.name, count)) // a guest account ends, and these must not
     try {
       await call("/auth/claim", { method: "POST", headers: { "X-Sync-Code": old } });
       localStorage.removeItem(OLD_SYNC);

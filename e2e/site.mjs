@@ -31,14 +31,16 @@ function claude(route) {
   route.fulfill({ status: 200, headers: { ...cors, "content-type": "text/event-stream" }, body: events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("") });
 }
 function answer(route) {
-  const { host, pathname } = new URL(route.request().url());
+  const { host, pathname, searchParams } = new URL(route.request().url());
   if (host === "api.anthropic.com") return claude(route);
   if (host !== "shik.test") return route.abort();
   if (pathname === "/free") return route.fulfill({ json: { available: true } });
   if (pathname === "/free/scene/v1/messages") return claude(route);
-  if (pathname === "/auth/me") return route.fulfill({ json: { name: "Reviewer", avatar: null, provider: "github" } });
+  if (pathname === "/auth/me") return route.fulfill({ json: { name: "Guest", avatar: null, provider: "guest" } });
+  // The real one is a redirect, but Playwright doesn't see where those lead.
+  if (pathname === "/auth/guest") return route.fulfill({ contentType: "text/html", body: `<script>location.replace("/#login=${"s".repeat(43)}&n=${searchParams.get("nonce")}")</script>` });
   if (pathname === "/models") return route.fulfill({ json: route.request().method() === "POST" ? { id: "00000000-0000-0000-0000-000000000001" } : [] });
-  if (pathname === "/auth/providers") return route.fulfill({ json: ["github"] });
+  if (pathname === "/auth/providers") return route.fulfill({ json: ["github", "guest"] });
   const file = `dist${pathname === "/" ? "/index.html" : pathname}`;
   if (!existsSync(file)) return route.fulfill({ status: 404, json: { error: "Not found." } });
   route.fulfill({ body: readFileSync(file), headers: { ...headers, "content-type": MIME[extname(file)] ?? "application/octet-stream" } });
@@ -146,24 +148,20 @@ await check("build", "", DESKTOP, async (page) => {
   await opened(page);
   assert.match(await page.title(), /A built model/);
 }, { mode: "simple" });
-await check("free build, signed out", "", DESKTOP, async (page) => {
+await check("free build as a guest", "", DESKTOP, async (page) => {
   await landing(page);
   await page.waitForSelector("#free-note:not([hidden])");
   await page.fill("#topic", "laptop");
   await page.click("#go");
   await page.click("#free-signin");
-  await page.waitForFunction(() => document.body.dataset.view === "auth");
-}, { mode: "simple" });
-await check("free build, signed in", "", DESKTOP, async (page) => {
-  await page.evaluate(() => localStorage.setItem("shik.session", "s".repeat(43)));
-  await page.reload();
-  await landing(page);
-  await page.fill("#topic", "laptop");
+  await page.waitForSelector("#account-btn:not([hidden])", { state: "attached" });
+  assert.equal(await page.inputValue("#topic"), "laptop");
   await page.click("#go");
   await opened(page);
   assert.match(await page.title(), /A built model/);
   await page.waitForFunction(() => /your free build/.test(document.getElementById("status").textContent));
 }, { mode: "simple" });
+await check("sign-in page", "#signin", DESKTOP, (page) => page.waitForSelector('[data-provider="guest"]:not([hidden])'));
 
 await browser.close();
 console.log(failed ? `${failed} failed` : "all passed");

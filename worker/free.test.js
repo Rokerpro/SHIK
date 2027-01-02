@@ -43,6 +43,16 @@ test("one free build per account: the scene once, then its detail once", async (
   assert.equal(sent.length, 2);
 });
 
+test("guests on one IP share one free build", async (t) => {
+  anthropic(t);
+  const env = { ...(await setup([])), ALLOWED_ORIGINS: "https://site.test" };
+  const kv = new Map();
+  env.KV = { get: async (k) => JSON.parse(kv.get(k) ?? "null"), put: async (k, v) => void kv.set(k, v) };
+  const guest = async () => (await worker.fetch(new Request(`https://api.test/auth/guest?return=https://site.test/&nonce=${"n".repeat(32)}`), env)).headers.get("Location").match(/login=([\w-]+)/)[1];
+  const go = async () => (await worker.fetch(new Request("https://api.test/free/scene/v1/messages", { method: "POST", headers: { Authorization: `Bearer ${await guest()}` }, body: JSON.stringify({ messages: [{ role: "user", content: "a pump" }] }) }), env)).status;
+  assert.deepEqual([await go(), await go()], [200, 403]);
+});
+
 test("a detail can't slip in while its scene is pending, so a failed scene gives nothing away", async (t) => {
   t.mock.method(console, "error", () => {});
   let refuse;

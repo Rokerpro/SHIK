@@ -1,5 +1,5 @@
 // SHIK backend: stores users' generated models in Workers KV so they sync across devices and can be shared by link.
-// Accounts: sign in with Google or GitHub (auth.js); a session token identifies the owner.
+// Accounts: sign in with Google or GitHub, or as a guest (auth.js); a session token identifies the owner.
 //   POST   /models          (session) form: meta = JSON { title, data, detail?, plan?, credit? }, glb = file?  -> { id }
 //   GET    /models          (session) -> [{ id, title }] oldest first
 //   GET    /models/:id      public: anyone with the id (the share link) can view -> meta JSON
@@ -10,11 +10,11 @@
 // KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON, [{ id, title, bytes }]: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
-import { authRoute, sessionOf } from "./auth.js";
+import { authRoute, sessionOf, SESSION_TTL } from "./auth.js";
 import { freeRoute } from "./free.js";
 export { FreeBuilds } from "./free.js";
 
-export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100, bytesPerOwner: 100e6 }; // KV values max out at 25 MiB, and the free plan holds 1 GB for everyone
+export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100, bytesPerOwner: 100e6, bytesPerGuest: 5e6 }; // KV values max out at 25 MiB, and the free plan holds 1 GB for everyone
 const ID = /^[0-9a-f-]{36}$/;
 
 const json = (body, status = 200) => Response.json(body, { status });
@@ -24,7 +24,11 @@ const fail = (status, error) => json({ error }, status);
 // (the model itself is still stored); fine for one person's clicks, move to D1 if that ever matters.
 const listOf = async (env, owner) => (await env.KV.get(`u/${owner}`, "json")) ?? [];
 
-async function create(req, env, owner) {
+// A guest can't sign in again, so what they saved goes when their session does.
+const ttlOf = (session) => (session.provider === "guest" ? { expirationTtl: SESSION_TTL } : {});
+
+async function create(req, env, session) {
+  const { owner } = session;
   for (const key of [owner, req.headers.get("CF-Connecting-IP") ?? "?"]) if (env.UPLOADS && !(await env.UPLOADS.limit({ key })).success) return fail(429, "Too many saves, try again in a minute.");
   const len = +(req.headers.get("Content-Length") ?? 0);
   if (!(len > 0)) return fail(411, "The upload has no size."); // without one, the whole body would be read before any check
@@ -59,17 +63,19 @@ async function create(req, env, owner) {
   // Models saved before sizes were kept count as 0.
   // shortcut: saves sent at the same moment can each pass this check, so a determined account can go over; the real
   // fix is a store with transactions (D1 or a Durable Object), worth it if someone abuses this.
-  if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > LIMITS.bytesPerOwner) return fail(409, `Your saved models can take up to ${LIMITS.bytesPerOwner / 1e6} MB. Delete some first.`);
+  const max = session.provider === "guest" ? LIMITS.bytesPerGuest : LIMITS.bytesPerOwner;
+  if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > max) return fail(409, `Your saved models can take up to ${max / 1e6} MB. Delete some first.`);
 
   const id = crypto.randomUUID();
-  const tag = { metadata: { owner } }; // so deleting the account finds every model, even one missing from the list
+  const tag = { metadata: { owner }, ...ttlOf(session) }; // so deleting the account finds every model, even one missing from the list
   await env.KV.put(`m/${id}.json`, record, tag);
   if (glbBuf) await env.KV.put(`m/${id}.glb`, glbBuf, tag);
-  await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title, bytes }]));
+  await env.KV.put(`u/${owner}`, JSON.stringify([...list, { id, title, bytes }]), ttlOf(session));
   return json({ id }, 201);
 }
 
-async function remove(env, owner, id) {
+async function remove(env, session, id) {
+  const { owner } = session;
   const list = await listOf(env, owner);
   const meta = await env.KV.get(`m/${id}.json`, "json");
   if (!meta && !list.some((m) => m.id === id)) return fail(404, "Not found.");
@@ -78,7 +84,7 @@ async function remove(env, owner, id) {
   // The list goes last: if a delete fails (KV has a daily limit), the model is still there to try again.
   if (meta?.glb) await env.KV.delete(`m/${id}.glb`);
   await env.KV.delete(`m/${id}.json`);
-  await env.KV.put(`u/${owner}`, JSON.stringify(list.filter((m) => m.id !== id)));
+  await env.KV.put(`u/${owner}`, JSON.stringify(list.filter((m) => m.id !== id)), ttlOf(session));
   return new Response(null, { status: 204 });
 }
 
@@ -99,11 +105,11 @@ async function route(req, env) {
     return json({ id, ...rest });
   }
 
-  const owner = (await sessionOf(req, env))?.owner;
-  if (!owner) return fail(401, "Please sign in to save models.");
-  if (req.method === "GET" && !id) return json(await listOf(env, owner));
-  if (req.method === "POST" && !id) return create(req, env, owner);
-  if (req.method === "DELETE" && id && !sub) return remove(env, owner, id);
+  const session = await sessionOf(req, env);
+  if (!session) return fail(401, "Please sign in to save models.");
+  if (req.method === "GET" && !id) return json(await listOf(env, session.owner));
+  if (req.method === "POST" && !id) return create(req, env, session);
+  if (req.method === "DELETE" && id && !sub) return remove(env, session, id);
   return fail(405, "Method not allowed.");
 }
 

@@ -15,7 +15,7 @@
 <main>
   <p><a href="/">Back to SHIK</a></p>
   <h1>Privacy</h1>
-  <p class="muted">Last updated 1 January 2027</p>
+  <p class="muted">Last updated 2 January 2027</p>
   <p>You can use the nine ready-made models without an account or a key. SHIK has no ads and no tracking or analytics scripts.</p>
 
   <h2>Kept in your browser</h2>
@@ -27,15 +27,17 @@
 
   <h2>Sent to other services</h2>
   <ul>
-    <li><b>Anthropic:</b> when you build or change a model, or ask a question, your browser sends your text, any photo you add and the model’s data straight to Anthropic with your key. Anthropic’s terms for your account apply.</li>
+    <li><b>Anthropic:</b> when you build or change a model, or ask a question, your browser sends your text, any photo you add and the model’s data straight to Anthropic with your key. Anthropic’s terms for your account apply. A free build sends your topic through SHIK’s server instead, with SHIK’s key.</li>
     <li><b>Sketchfab:</b> if you add a token, your browser searches Sketchfab for your topic and downloads the model it picks.</li>
-    <li><b>GitHub:</b> only if you sign in. SHIK asks for your public profile and nothing else.</li>
+    <li><b>GitHub:</b> only if you sign in with it. SHIK asks for your public profile and nothing else.</li>
     <li><b>Cloudflare</b> runs the site. Like any web host, it handles your IP address. SHIK also uses it to limit repeated sign-ins, and keeps request and error logs for a few days to find faults.</li>
   </ul>
 
   <h2>Kept if you sign in</h2>
   <ul>
     <li>Your name, the address of your profile picture and a scrambled form of your GitHub id. A sign-in lasts 30 days.</li>
+    <li>If you continue as a guest: no name or profile, only a scrambled form of your IP address, which can’t be turned back. Your guest account and its models are deleted after 30 days.</li>
+    <li>If you use a free build: a note that it’s used, under that scrambled id. It stays after the account is deleted, so nobody gets a second one.</li>
     <li>The models you build, which are saved automatically. Nobody can look them up, but anyone you give a share link to can open that model.</li>
   </ul>
 

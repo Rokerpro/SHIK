@@ -31,7 +31,7 @@ function kv() {
 // A and B are signed-in session tokens.
 const A = "a".repeat(43);
 const B = "b".repeat(43);
-const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret" };
+const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret", ANTHROPIC_API_KEY: "sk-ours" };
 for (const [t, owner] of [[A, "ownerA"], [B, "ownerB"]]) await env.KV.put(`s/${await sha256(t)}`, JSON.stringify({ owner, name: t[0], provider: "github" }));
 const call = (method, path, { token, body, origin, headers } = {}) =>
   worker.fetch(new Request(`https://api.test${path}`, { method, body, redirect: "manual", headers: { ...(body && { "Content-Length": "1000" }), ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }), ...headers } }), env);
@@ -83,7 +83,7 @@ test("bad input and CORS", async () => {
 });
 
 test("GitHub sign-in: state, safe return address, session", async () => {
-  assert.deepEqual(await (await call("GET", "/auth/providers")).json(), ["github"]);
+  assert.deepEqual(await (await call("GET", "/auth/providers")).json(), ["github", "guest"]);
   const N = "n".repeat(32);
   assert.equal((await call("GET", `/auth/github?return=https://evil.test/&nonce=${N}`)).status, 400);
   assert.equal((await call("GET", "/auth/github?return=https://site.test/")).status, 400); // no nonce
@@ -125,6 +125,38 @@ test("GitHub sign-in: state, safe return address, session", async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("a guest gets an account without a login, and what it saves expires", async () => {
+  const N = "n".repeat(32);
+  assert.equal((await call("GET", `/auth/guest?return=https://evil.test/&nonce=${N}`)).status, 400);
+  assert.equal((await call("GET", "/auth/guest/callback?code=c")).status, 401);
+  const signIn = async (ip) => {
+    const loc = (await call("GET", `/auth/guest?return=https://site.test/&nonce=${N}`, { headers: { "CF-Connecting-IP": ip } })).headers.get("Location");
+    assert.match(loc, new RegExp(`^https://site\\.test/#login=[\\w-]{43}&n=${N}$`));
+    return loc.match(/login=([\w-]+)/)[1];
+  };
+  const [one, two, far] = [await signIn("1.1.1.1"), await signIn("1.1.1.1"), await signIn("2.2.2.2")];
+  assert.deepEqual(await (await call("GET", "/auth/me", { token: one })).json(), { name: "Guest", avatar: null, provider: "guest" });
+  const sessions = await Promise.all([one, two, far].map(async (t) => env.KV.get(`s/${await sha256(t)}`, "json")));
+  assert.equal(new Set(sessions.map((s) => s.owner)).size, 3); // nobody sees another guest's models
+  assert.equal(sessions[0].free, sessions[1].free); // but one free build per IP
+  assert.notEqual(sessions[0].free, sessions[2].free);
+
+  const ttls = [];
+  const { put } = env.KV;
+  env.KV.put = (k, v, opts) => (ttls.push(opts?.expirationTtl), put.call(env.KV, k, v, opts));
+  try {
+    const { id } = await (await call("POST", "/models", { token: one, body: form({ title: "G", data: {}, plan: {} }, GLB) })).json();
+    assert.equal((await call("DELETE", `/models/${id}`, { token: two })).status, 403);
+    assert.equal((await call("DELETE", `/models/${id}`, { token: one })).status, 204);
+  } finally {
+    env.KV.put = put;
+  }
+  assert.deepEqual(ttls, Array(4).fill(30 * 24 * 3600)); // model, file, list, list again
+  const big = new Uint8Array(LIMITS.bytesPerGuest);
+  big.set(GLB);
+  assert.equal((await call("POST", "/models", { token: one, body: form({ title: "Big", data: {}, plan: {} }, big) })).status, 409);
 });
 
 test("deleting an account removes its models and every session, and nobody else's", async () => {

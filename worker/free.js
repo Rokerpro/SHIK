@@ -1,4 +1,4 @@
-// A few free builds on our own Anthropic key, for reviewers: one per account, TOTAL in all. Temporary: to switch it off,
+// A few free builds on our own Anthropic key, for reviewers: one per account (guests: per IP), TOTAL in all. Temporary: to switch it off,
 // delete the ANTHROPIC_API_KEY secret.
 //   GET  /free                            (session optional) -> { available }: can this visitor still get one
 //   POST /free/scene/v1/messages          (session) -> Claude's stream; uses up the account's free build
@@ -45,7 +45,8 @@ const fail = (status, message) => Response.json({ error: { message } }, { status
 
 export async function freeRoute(req, env, [step, ...rest]) {
   const on = !!(env.ANTHROPIC_API_KEY && env.FREE);
-  const owner = (await sessionOf(req, env))?.owner;
+  const session = await sessionOf(req, env);
+  const owner = session?.free ?? session?.owner;
   if (req.method === "GET" && !step) return Response.json({ available: on && (await ask(env, { owner })) });
   if (req.method !== "POST" || !Object.hasOwn(STEPS, step) || rest.join("/") !== "v1/messages") return fail(404, "Not found.");
   if (!on) return fail(403, "Free builds are over. Add your own API key to build.");

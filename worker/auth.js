@@ -1,6 +1,7 @@
-// Accounts: sign in with Google or GitHub (OAuth 2.0 authorization code flow). We never see a password.
-//   GET  /auth/providers               -> ["google", "github"] (the ones configured with secrets)
+// Accounts: sign in with Google or GitHub (OAuth 2.0 authorization code flow), or as a guest. We never see a password.
+//   GET  /auth/providers               -> ["google", "github", "guest"] (the first two only when configured with secrets)
 //   GET  /auth/:provider?return=<url>&nonce=<n> -> redirect to the provider (return must be an allowed site origin)
+//   GET  /auth/guest?return=<url>&nonce=<n>    -> a new account for nobody in particular, straight back to the site
 //   GET  /auth/:provider/callback      -> redirect back to the site with #login=<session token>&n=<nonce>
 //   GET  /auth/me      (session)       -> { name, avatar, provider }
 //   DELETE /auth/me    (session)       -> deletes the account: its models, its list and every session
@@ -15,7 +16,7 @@
 // Login CSRF: a sign-in only completes in the browser that started it. The callback needs the state cookie
 // set on this origin at the start, and the site accepts a token only with the nonce it made for that sign-in.
 
-const SESSION_TTL = 30 * 24 * 3600;
+export const SESSION_TTL = 30 * 24 * 3600;
 const NONCE = /^[A-Za-z0-9_-]{22,64}$/;
 const COOKIE = "shik_oauth";
 function cookieOf(req) {
@@ -53,7 +54,7 @@ const PROVIDERS = {
   },
 };
 const creds = (env, p) => ({ id: env[`${p.toUpperCase()}_CLIENT_ID`], secret: env[`${p.toUpperCase()}_CLIENT_SECRET`] });
-const enabled = (env) => Object.keys(PROVIDERS).filter((p) => creds(env, p).id && creds(env, p).secret);
+const enabled = (env) => [...Object.keys(PROVIDERS).filter((p) => creds(env, p).id && creds(env, p).secret), "guest"];
 
 // Who is calling: the account owner id for a valid session token, else null.
 export async function sessionOf(req, env) {
@@ -71,6 +72,15 @@ function safeReturn(url, env) {
   return u && allowed.includes(u.origin) ? u.origin + u.pathname : null;
 }
 
+async function openSession(env, session) {
+  const token = random();
+  await env.KV.put(`s/${await sha256(token)}`, JSON.stringify({ at: Date.now(), ...session }), { expirationTtl: SESSION_TTL });
+  return token;
+}
+// Each sign-in writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
+const ipOf = (req) => req.headers.get("CF-Connecting-IP") ?? "?";
+const tooMany = async (req, env) => env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${ipOf(req)}` })).success;
+
 async function start(req, env, provider) {
   const p = PROVIDERS[provider];
   const { id } = creds(env, provider);
@@ -78,6 +88,12 @@ async function start(req, env, provider) {
   const nonce = new URL(req.url).searchParams.get("nonce") ?? "";
   if (!back) return fail(400, "Bad return address.");
   if (!NONCE.test(nonce)) return fail(400, "Bad sign-in request.");
+  if (provider === "guest") {
+    if (await tooMany(req, env)) return redirect(`${back}#login-error=failed&n=${nonce}`, "");
+    // free: who the free build counts for (free.js). Without it, every new guest would get another one. Salted, so it can't be turned back into the IP.
+    const session = { owner: await sha256(`guest:${random()}`), free: env.ANTHROPIC_API_KEY && (await sha256(`${env.ANTHROPIC_API_KEY}:${ipOf(req)}`)), provider, name: "Guest", avatar: null };
+    return redirect(`${back}#login=${await openSession(env, session)}&n=${nonce}`, "");
+  }
   if (!id) return fail(503, `${provider} sign-in isn't set up on this server.`);
   const state = random();
   const q = new URLSearchParams({ client_id: id, redirect_uri: `${new URL(req.url).origin}/auth/${provider}/callback`, response_type: "code", state, ...p.extra });
@@ -92,8 +108,7 @@ async function callback(req, env, provider) {
   const back = (msg) => redirect(`${saved.back}#${msg}&n=${saved.nonce}`, "");
   const code = url.searchParams.get("code");
   if (!code) return back("login-error=cancelled");
-  // Each sign-in writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
-  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${req.headers.get("CF-Connecting-IP") ?? "?"}` })).success) return back("login-error=failed");
+  if (await tooMany(req, env)) return back("login-error=failed");
 
   const p = PROVIDERS[provider];
   const { id, secret } = creds(env, provider);
@@ -107,10 +122,8 @@ async function callback(req, env, provider) {
   const prof = user && p.profile(user);
   if (!prof?.id) return back("login-error=failed");
 
-  const token = random();
-  const session = { at: Date.now(), owner: await sha256(`${provider}:${prof.id}`), provider, name: String(prof.name).slice(0, 80), avatar: /^https:\/\//.test(prof.avatar ?? "") ? prof.avatar : null };
-  await env.KV.put(`s/${await sha256(token)}`, JSON.stringify(session), { expirationTtl: SESSION_TTL });
-  return back(`login=${token}`);
+  const session = { owner: await sha256(`${provider}:${prof.id}`), provider, name: String(prof.name).slice(0, 80), avatar: /^https:\/\//.test(prof.avatar ?? "") ? prof.avatar : null };
+  return back(`login=${await openSession(env, session)}`);
 }
 
 // Fold the models of an old sync code (the pre-account way to save) into the signed-in account.
@@ -147,6 +160,7 @@ async function deleteAccount(env, owner, listOf) {
 export async function authRoute(req, env, [provider, sub], listOf) {
   if (req.method === "GET" && provider === "providers") return json(enabled(env));
   if (PROVIDERS[provider] && req.method === "GET") return sub === "callback" ? callback(req, env, provider) : sub ? fail(404, "Not found.") : start(req, env, provider);
+  if (provider === "guest" && req.method === "GET" && !sub) return start(req, env, provider);
   const session = await sessionOf(req, env);
   if (!session) return fail(401, "Please sign in again.");
   if (req.method === "GET" && provider === "me") return json({ name: session.name, avatar: session.avatar, provider: session.provider });
