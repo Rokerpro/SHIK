@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { LIMITS } from "./index.js";
-import { sha256 } from "./auth.js";
+import worker, { FreeBuilds, LIMITS } from "./index.js";
+import { ipOf, sha256 } from "./auth.js";
+import { GUESTS_A_DAY } from "./free.js";
 
 // Just enough of the KV API for the worker.
 function kv() {
@@ -157,6 +158,56 @@ test("a guest gets an account without a login, and what it saves expires", async
   const big = new Uint8Array(LIMITS.bytesPerGuest);
   big.set(GLB);
   assert.equal((await call("POST", "/models", { token: one, body: form({ title: "Big", data: {}, plan: {} }, big) })).status, 409);
+});
+
+test("an IPv6 address counts as its /64 network, however it's written", () => {
+  const of = (ip) => ipOf(new Request("https://api.test", { headers: ip ? { "CF-Connecting-IP": ip } : {} }));
+  for (const [ip, want] of [
+    ["1.2.3.4", "1.2.3.4"],
+    [null, "?"],
+    ["2001:db8:a:b:1:2:3:4", "2001:db8:a:b"],
+    ["2001:0DB8:000A:B::9", "2001:db8:a:b"],
+    ["2001:db8::1", "2001:db8:0:0"],
+    ["2001:db8::1:2:3:4:5", "2001:db8:0:1"], // the "::" is inside the first half
+    ["::1", "0:0:0:0"],
+    ["fe80::", "fe80:0:0:0"],
+    ["::ffff:1.2.3.4", "1.2.3.4"],
+    ["::FFFF:0102:0304", "1.2.3.4"],
+  ]) assert.equal(of(ip), want, ip);
+});
+
+test("guests share a daily limit on sign-ins and saves; accounts don't, and bad requests don't count", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-01-02T23:00:00Z") });
+  const db = new Map();
+  const object = new FreeBuilds({ storage: { get: async (k) => db.get(k), put: async (k, v) => void db.set(k, v) } });
+  let queue = Promise.resolve();
+  env.FREE = { idFromName: (n) => n, get: () => ({ fetch: (url, init) => (queue = queue.then(() => object.fetch(new Request(url, init)))) }) };
+  t.after(() => delete env.FREE);
+  const signIn = async (back = "https://site.test/") => (await call("GET", `/auth/guest?return=${back}&nonce=${"n".repeat(32)}`)).headers.get("Location");
+  const save = async (token, title = "G") => call("POST", "/models", { token, body: form({ title, data: {} }) });
+  const used = () => db.get("guests")?.count;
+
+  const guest = (await signIn()).match(/login=([\w-]+)/)[1];
+  assert.equal((await save(guest)).status, 201);
+  assert.equal(used(), 2);
+  await signIn("https://evil.test/");
+  assert.equal((await save(guest, "")).status, 400);
+  assert.equal((await save(A)).status, 201);
+  assert.equal(used(), 2);
+
+  db.set("guests", { day: "2027-01-02", count: GUESTS_A_DAY - 1 });
+  const both = await Promise.all([save(guest), save(guest)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [201, 429]); // at once, and still only one gets the last place
+  assert.match((await both.find((r) => r.status === 429).json()).error, /GitHub/);
+  const writes = env.KV.m.size;
+  assert.match(await signIn(), /#login-error=failed&n=n+$/);
+  assert.equal(env.KV.m.size, writes);
+  assert.equal((await save(A)).status, 201);
+
+  t.mock.timers.setTime(Date.parse("2027-01-03T00:00:00Z"));
+  assert.match(await signIn(), /#login=/);
+  assert.deepEqual([...db], [["guests", { day: "2027-01-03", count: 1 }]]);
+  for (const token of [A, guest]) for (const { id } of await (await call("GET", "/models", { token })).json()) await call("DELETE", `/models/${id}`, { token });
 });
 
 test("deleting an account removes its models and every session, and nobody else's", async () => {

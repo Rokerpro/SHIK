@@ -84,7 +84,7 @@ GitHub shows on the sign-in page only once both secrets are set. Sessions last 3
 
 ### Free builds (temporary, for reviewers)
 
-One free build per account (for guests, per IP address) and five in all (`TOTAL`), on the site owner's Anthropic key (`worker/free.js`). They're off until the key is set, and off again once it's deleted:
+One free build per account (for guests, per IP address, or per /64 network on IPv6) and five in all (`TOTAL`), on the site owner's Anthropic key (`worker/free.js`). They're off until the key is set, and off again once it's deleted:
 
 ```bash
 npx wrangler secret put ANTHROPIC_API_KEY -c worker/wrangler.toml      # on
@@ -93,7 +93,7 @@ npx wrangler secret delete ANTHROPIC_API_KEY -c worker/wrangler.toml   # off
 
 ### Limits
 
-100 models and 100 MB per account (5 MB for guests, deleted after 30 days), 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
+100 models and 100 MB per account (5 MB for guests, deleted after 30 days), 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. So that guests can't use up those writes, they get 150 sign-ins and saves a day between them (`GUESTS_A_DAY` in `worker/free.js`, reset at midnight UTC); after that, guest sign-in fails and saving needs a GitHub account. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
 
 ## Running it in production
 
@@ -102,6 +102,7 @@ npx wrangler secret delete ANTHROPIC_API_KEY -c worker/wrangler.toml   # off
 - **See the site without opening it:** every push also opens the whole site in a browser on GitHub's machines (`e2e/site.mjs`). Open the run under the repo's Actions tab and download "pictures" at the bottom. To run it on any branch: push the branch and open a pull request.
 - **Logs:** requests and errors are in the Cloudflare dashboard, under Workers > shik > Observability.
 - **Undo a bad deploy:** `npx wrangler rollback -c worker/wrangler.toml`.
-- **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts or many guest ones, or sending saves in parallel, could still fill it. Saving then fails until models are deleted. Watch the KV size in the dashboard.
+- **Known limit:** storage is 1 GB for everyone, and the 100 MB per account is a speed bump: someone with several GitHub accounts, or sending saves in parallel, could still fill it. Many guest accounts could too, over a few days: each holds 5 MB, and the daily guest limit only slows that down. Saving then fails until models are deleted, or a guest's expire after 30 days. Watch the KV size in the dashboard.
+- **Known limit:** the daily guest limit is shared, so one person can use it up and keep other guests out until midnight UTC. GitHub sign-in and the ready-made models keep working.
 - **Known limit:** the free plan allows 100,000 API requests a day for the whole site. Someone could use them up on purpose, which would stop saving and share links until midnight UTC; the ready-made models would keep working. The paid plan, or a custom domain with a rate-limit rule, fixes that.
 - **Privacy page:** `public/privacy.html`. Update it when what the site stores or sends changes.

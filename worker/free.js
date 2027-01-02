@@ -9,6 +9,7 @@ import { paramsFor, STEPS } from "../src/ai.js";
 import { sessionOf } from "./auth.js";
 
 export const TOTAL = 5;
+export const GUESTS_A_DAY = 150; // guest sign-ins and saves together: at most 3 KV writes each (4 if the save is deleted again), out of ~1,000 a day for the whole site
 const MODEL = "claude-opus-5-6";
 const MAX_TEXT = { scene: 1000, detail: 100000 };
 
@@ -16,13 +17,20 @@ const MAX_TEXT = { scene: 1000, detail: 100000 };
 // A step is "-pending" until Claude accepts it, and nothing else can start meanwhile: otherwise a detail started during a
 // scene that then fails would run without being counted.
 // Storage: total, and b/<owner> = the last step that account started. These stay when an account is deleted, or deleting
-// it and signing up again would give another free build.
+// it and signing up again would give another free build. guests = { day, count }: what guests did today, for guestAllowed.
 export class FreeBuilds {
   constructor(state) {
     this.db = state.storage;
   }
   async fetch(req) {
-    const { owner, step, end } = await req.json();
+    const { owner, step, end, guest } = await req.json();
+    if (guest) {
+      const day = new Date().toISOString().slice(0, 10); // UTC, like KV's own daily limits
+      const last = await this.db.get("guests");
+      const count = last?.day === day ? last.count : 0;
+      if (count < GUESTS_A_DAY) await this.db.put("guests", { day, count: count + 1 });
+      return Response.json(count < GUESTS_A_DAY);
+    }
     const key = `b/${owner}`;
     const total = (await this.db.get("total")) ?? 0;
     const last = owner && (await this.db.get(key));
@@ -41,16 +49,22 @@ export class FreeBuilds {
 }
 const ask = async (env, body) => (await env.FREE.get(env.FREE.idFromName("all")).fetch("https://free/", { method: "POST", body: JSON.stringify(body) })).json();
 
+// Counts a guest's sign-in or save, and says if it may go ahead. Without a limit, a bot could use up the day's KV writes and
+// stop everyone else from saving.
+export const guestAllowed = async (env) => !env.FREE || ask(env, { guest: true });
+
 const fail = (status, message) => Response.json({ error: { message } }, { status }); // the shape the Anthropic SDK reads
 
 export async function freeRoute(req, env, [step, ...rest]) {
   const on = !!(env.ANTHROPIC_API_KEY && env.FREE);
   const session = await sessionOf(req, env);
-  const owner = session?.free ?? session?.owner;
-  if (req.method === "GET" && !step) return Response.json({ available: on && (await ask(env, { owner })) });
+  // A guest's owner id is new every time, so a guest from before free builds were on (no `free`) gets none.
+  const owner = session?.provider === "guest" ? session.free : session?.owner;
+  if (req.method === "GET" && !step) return Response.json({ available: on && !(session && !owner) && (await ask(env, { owner })) });
   if (req.method !== "POST" || !Object.hasOwn(STEPS, step) || rest.join("/") !== "v1/messages") return fail(404, "Not found.");
   if (!on) return fail(403, "Free builds are over. Add your own API key to build.");
-  if (!owner) return fail(401, "Please sign in again to use your free build.");
+  if (!session) return fail(401, "Please sign in again to use your free build.");
+  if (!owner) return fail(403, "This guest account has no free build. Add your own API key to build.");
   if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `free:${owner}` })).success) return fail(429, "Too many tries, wait a minute.");
   const content = (await req.json().catch(() => null))?.messages?.[0]?.content;
   if (typeof content !== "string" || !content.trim() || !content.isWellFormed() || content.length > MAX_TEXT[step]) return fail(400, "That topic doesn't work for a free build. Try a shorter one.");

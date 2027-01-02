@@ -53,6 +53,19 @@ test("guests on one IP share one free build", async (t) => {
   assert.deepEqual([await go(), await go()], [200, 403]);
 });
 
+test("a guest from before free builds were on gets none", async (t) => {
+  const sent = anthropic(t);
+  const env = await setup(["a"]);
+  const { get } = env.KV;
+  env.KV.get = async (k) => (await get(k)) && { ...(await get(k)), provider: "guest" };
+  assert.equal(await available(env, "a"), false);
+  const res = await build(env, "a");
+  assert.equal(res.status, 403);
+  assert.match((await res.json()).error.message, /guest/);
+  assert.equal(sent.length, 0);
+  assert.equal(await available(env), true); // signed out: some are left
+});
+
 test("a detail can't slip in while its scene is pending, so a failed scene gives nothing away", async (t) => {
   t.mock.method(console, "error", () => {});
   let refuse;

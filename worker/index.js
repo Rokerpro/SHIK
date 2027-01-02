@@ -10,8 +10,8 @@
 // KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON, [{ id, title, bytes }]: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
-import { authRoute, sessionOf, SESSION_TTL } from "./auth.js";
-import { freeRoute } from "./free.js";
+import { authRoute, ipOf, sessionOf, SESSION_TTL } from "./auth.js";
+import { freeRoute, guestAllowed } from "./free.js";
 export { FreeBuilds } from "./free.js";
 
 export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100, bytesPerOwner: 100e6, bytesPerGuest: 5e6 }; // KV values max out at 25 MiB, and the free plan holds 1 GB for everyone
@@ -29,7 +29,7 @@ const ttlOf = (session) => (session.provider === "guest" ? { expirationTtl: SESS
 
 async function create(req, env, session) {
   const { owner } = session;
-  for (const key of [owner, req.headers.get("CF-Connecting-IP") ?? "?"]) if (env.UPLOADS && !(await env.UPLOADS.limit({ key })).success) return fail(429, "Too many saves, try again in a minute.");
+  for (const key of [owner, ipOf(req)]) if (env.UPLOADS && !(await env.UPLOADS.limit({ key })).success) return fail(429, "Too many saves, try again in a minute.");
   const len = +(req.headers.get("Content-Length") ?? 0);
   if (!(len > 0)) return fail(411, "The upload has no size."); // without one, the whole body would be read before any check
   if (len > LIMITS.meta + LIMITS.glb + 1e5) return fail(413, "Model too large.");
@@ -65,6 +65,7 @@ async function create(req, env, session) {
   // fix is a store with transactions (D1 or a Durable Object), worth it if someone abuses this.
   const max = session.provider === "guest" ? LIMITS.bytesPerGuest : LIMITS.bytesPerOwner;
   if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > max) return fail(409, `Your saved models can take up to ${max / 1e6} MB. Delete some first.`);
+  if (session.provider === "guest" && !(await guestAllowed(env))) return fail(429, "Guests can't save any more models today. Sign in with GitHub to save this one.");
 
   const id = crypto.randomUUID();
   const tag = { metadata: { owner }, ...ttlOf(session) }; // so deleting the account finds every model, even one missing from the list
@@ -91,7 +92,7 @@ async function remove(env, session, id) {
 async function route(req, env) {
   const [, root, id, sub, ...rest] = new URL(req.url).pathname.split("/");
   if (root === "free") return freeRoute(req, env, [id, sub, ...rest]);
-  if (root === "auth") return authRoute(req, env, [id, sub], listOf);
+  if (root === "auth") return authRoute(req, env, [id, sub], listOf, guestAllowed);
   if (root !== "models" || (id && !ID.test(id)) || (sub && sub !== "glb")) return fail(404, "Not found.");
 
   if (req.method === "GET" && id) {

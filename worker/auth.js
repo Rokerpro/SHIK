@@ -77,11 +77,20 @@ async function openSession(env, session) {
   await env.KV.put(`s/${await sha256(token)}`, JSON.stringify({ at: Date.now(), ...session }), { expirationTtl: SESSION_TTL });
   return token;
 }
+// One person usually has a whole IPv6 /64, so all of it counts as one address. The URL parser lowercases and shortens every spelling the same way.
+export function ipOf(req) {
+  const ip = req.headers.get("CF-Connecting-IP") ?? "?";
+  const v6 = URL.parse(`http://[${ip}]`)?.hostname.slice(1, -1);
+  if (!v6) return ip;
+  const v4 = v6.match(/^::ffff:([\da-f]+):([\da-f]+)$/)?.slice(1).map((h) => parseInt(h, 16)); // an IPv4 address written as IPv6
+  if (v4) return v4.flatMap((n) => [n >> 8, n & 255]).join(".");
+  const [head, tail = []] = v6.split("::").map((s) => s.split(":").filter(Boolean));
+  return [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail].slice(0, 4).join(":");
+}
 // Each sign-in writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
-const ipOf = (req) => req.headers.get("CF-Connecting-IP") ?? "?";
 const tooMany = async (req, env) => env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${ipOf(req)}` })).success;
 
-async function start(req, env, provider) {
+async function start(req, env, provider, guestAllowed) {
   const p = PROVIDERS[provider];
   const { id } = creds(env, provider);
   const back = safeReturn(new URL(req.url).searchParams.get("return"), env);
@@ -89,7 +98,7 @@ async function start(req, env, provider) {
   if (!back) return fail(400, "Bad return address.");
   if (!NONCE.test(nonce)) return fail(400, "Bad sign-in request.");
   if (provider === "guest") {
-    if (await tooMany(req, env)) return redirect(`${back}#login-error=failed&n=${nonce}`, "");
+    if ((await tooMany(req, env)) || !(await guestAllowed(env))) return redirect(`${back}#login-error=failed&n=${nonce}`, "");
     // free: who the free build counts for (free.js). Without it, every new guest would get another one. Salted, so it can't be turned back into the IP.
     const session = { owner: await sha256(`guest:${random()}`), free: env.ANTHROPIC_API_KEY && (await sha256(`${env.ANTHROPIC_API_KEY}:${ipOf(req)}`)), provider, name: "Guest", avatar: null };
     return redirect(`${back}#login=${await openSession(env, session)}&n=${nonce}`, "");
@@ -157,10 +166,10 @@ async function deleteAccount(env, owner, listOf) {
   await env.KV.delete(`u/${owner}`);
 }
 
-export async function authRoute(req, env, [provider, sub], listOf) {
+export async function authRoute(req, env, [provider, sub], listOf, guestAllowed) {
   if (req.method === "GET" && provider === "providers") return json(enabled(env));
   if (PROVIDERS[provider] && req.method === "GET") return sub === "callback" ? callback(req, env, provider) : sub ? fail(404, "Not found.") : start(req, env, provider);
-  if (provider === "guest" && req.method === "GET" && !sub) return start(req, env, provider);
+  if (provider === "guest" && req.method === "GET" && !sub) return start(req, env, provider, guestAllowed);
   const session = await sessionOf(req, env);
   if (!session) return fail(401, "Please sign in again.");
   if (req.method === "GET" && provider === "me") return json({ name: session.name, avatar: session.avatar, provider: session.provider });

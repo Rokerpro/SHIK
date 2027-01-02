@@ -23,7 +23,7 @@ enabled = true
 binding = "KV"
 id = "07f5265bf44b4bf4af9246344589b70e"
 
-# Counts the free builds (free.js).
+# Counts the free builds, and what guests do each day (free.js).
 [[durable_objects.bindings]]
 name = "FREE"
 class_name = "FreeBuilds"
