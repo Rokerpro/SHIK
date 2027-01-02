@@ -10,7 +10,7 @@
 // KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON, [{ id, title, bytes }]: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
-import { authRoute, ipOf, sessionOf, SESSION_TTL } from "./auth.js";
+import { authRoute, ipOf, sessionOf, SESSION_TTL, tooMany } from "./auth.js";
 import { freeRoute, guestAllowed } from "./free.js";
 export { FreeBuilds } from "./free.js";
 
@@ -65,7 +65,7 @@ async function create(req, env, session) {
   // fix is a store with transactions (D1 or a Durable Object), worth it if someone abuses this.
   const max = session.provider === "guest" ? LIMITS.bytesPerGuest : LIMITS.bytesPerOwner;
   if (list.reduce((sum, m) => sum + (m.bytes ?? 0), bytes) > max) return fail(409, `Your saved models can take up to ${max / 1e6} MB. Delete some first.`);
-  if (session.provider === "guest" && !(await guestAllowed(env))) return fail(429, "Guests can't save any more models today. Sign in with GitHub to save this one.");
+  if (session.provider === "guest" && !(await guestAllowed(req, env))) return fail(429, "Guests can't save any more models today. Try again tomorrow, or use a GitHub account.");
 
   const id = crypto.randomUUID();
   const tag = { metadata: { owner }, ...ttlOf(session) }; // so deleting the account finds every model, even one missing from the list
@@ -110,7 +110,7 @@ async function route(req, env) {
   if (!session) return fail(401, "Please sign in to save models.");
   if (req.method === "GET" && !id) return json(await listOf(env, session.owner));
   if (req.method === "POST" && !id) return create(req, env, session);
-  if (req.method === "DELETE" && id && !sub) return remove(env, session, id);
+  if (req.method === "DELETE" && id && !sub) return (await tooMany(req, env)) ? fail(429, "Too many deletes, try again in a minute.") : remove(env, session, id);
   return fail(405, "Method not allowed.");
 }
 

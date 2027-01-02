@@ -631,7 +631,7 @@ $("free-signin").onclick = () => {
 };
 
 async function openSettings(offerFree = false) {
-  $("free-signin").hidden = !offerFree;
+  $("free-signin").hidden = $("free-offer").hidden = !offerFree;
   [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-6";
   $("save").textContent = $("topic").value.trim() || photo ? "Save key and build" : "Save key";
@@ -711,7 +711,7 @@ $("gen").onsubmit = async (e) => {
   const apiKey = await getSecret(KEY).catch(() => null);
   const left = !apiKey && !photo && (await freeLeft()); // a photo takes an extra step that free builds don't have
   const free = left ? await freeServer() : null;
-  if (!apiKey && !free) return (busy = false), status(left ? "Build this one free as a guest, or add your Anthropic API key." : "Add your Anthropic API key first.", "err"), openSettings(left);
+  if (!apiKey && !free) return (busy = false), status(left ? "" : photo ? "Photos need your Anthropic API key. Free builds only take a typed topic." : "Add your Anthropic API key first.", "err"), openSettings(left);
   busy = $("go").disabled = true;
   $("go").textContent = "Building";
   status("");
@@ -760,7 +760,7 @@ $("gen").onsubmit = async (e) => {
     const at = shown;
     note = (await saveBuilt(g)) || note;
     if (g.id && at === shown) history.replaceState(null, "", `#m/${g.id}`); // the share link
-    if (!real && !detail && mode === "realistic") note = `Couldn't add the realistic detail: press Add realistic detail to retry. ${note}`;
+    if (!real && !detail && mode === "realistic") note = `Couldn't add the realistic detail: press Add realistic detail to retry${free ? " with your own API key" : ""}. ${note}`;
     status(`${free ? "That was your free build. Add an API key to build more." : costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
@@ -777,13 +777,14 @@ $("gen").onsubmit = async (e) => {
 // Saves a generated model to the user's account and sets g.id. Returns what to tell them if it wasn't saved.
 async function saveBuilt(g) {
   if (!hasBackend) return "";
-  if (!(await signedIn())) return "Sign in to save this model and get a share link.";
+  if (!(await signedIn())) return "Sign in, or continue as a guest, to save this model and get a share link.";
   try {
     g.id = await saveModel(g.rec);
     renderSaved();
     return "";
   } catch (err) {
     console.error(err);
+    renderAccount(); // the session may have ended
     return `Couldn't save this model (${err.message})`;
   }
 }
@@ -901,6 +902,7 @@ $("examples").onclick = (e) => {
 async function renderSaved() {
   if (!hasBackend) return;
   const list = await listModels().catch((e) => (console.error(e), null));
+  if (!list && !(await signedIn())) return ($("saved-box").hidden = true), status("Your session ended. Sign in again, or continue as a guest.", "err");
   if (!list) return status("Couldn't load your saved models. They're safe; reload the page to try again.", "err");
   $("saved-box").hidden = !list.length;
   $("saved").replaceChildren(
@@ -980,6 +982,7 @@ document.querySelector(".providers").onclick = async (e) => {
       console.error(err);
       if (!confirm("This browser can't keep your unsaved model while you sign in, so you'd lose it. Sign in anyway?")) return;
     }
+  sessionStorage.setItem(TOPIC, $("topic").value);
   signingIn = true;
   signIn(b.dataset.provider, returnTo);
 };
@@ -995,8 +998,8 @@ async function renderAccount() {
   $("initial").textContent = (user.name || "A")[0].toUpperCase();
   if (user.avatar) $("avatar").src = user.avatar;
   const guest = user.provider === "guest";
-  $("signout").hidden = guest; // there's no way back into a guest account, so it only offers Delete account
-  $("account-via").textContent = guest ? "You're a guest. Your models and their share links last 30 days, and only this browser can manage them." : `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
+  $("signout").hidden = guest || !user.provider; // there's no way back into a guest account, so it only offers Delete account
+  $("account-via").textContent = guest ? "You're a guest. Your models and their share links last 30 days, and only this browser can manage them." : !user.provider ? "Couldn't load your account. Reload the page to try again." : `Signed in with ${user.provider === "google" ? "Google" : "GitHub"}. Your models are saved to this account.`;
 }
 $("signout").onclick = async () => {
   popovers();
@@ -1010,6 +1013,8 @@ $("delete-account").onclick = async () => {
   popovers();
   try {
     await deleteAccount();
+    if (built?.id && !built.opened) delete built.id, history.replaceState(null, "", location.pathname); // still on screen, but no longer saved
+    showFree();
     status("Your account and its models are deleted.");
   } catch (err) {
     console.error(err);
@@ -1108,6 +1113,7 @@ addEventListener("hashchange", fromHash);
   const problem = restored && !back?.error && (await signedIn()) ? await saveBuilt(kept) : "";
   if (kept?.id && built === kept) history.replaceState(null, "", `#m/${kept.id}`);
   if (back?.error || problem) status(back?.error || problem, "err");
+  else if (back && (await me().catch(() => null))?.provider === "guest") status(`You're in as a guest.${kept?.id ? " Your model is saved." : $("topic").value ? " Press Build in 3D to start." : ""}`);
   else if (back) status(kept?.id ? "Signed in, and your model is saved to your account." : "Signed in. Your models are saved to your account.");
   renderAccount();
   renderSaved();

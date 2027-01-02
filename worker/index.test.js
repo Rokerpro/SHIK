@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { FreeBuilds, LIMITS } from "./index.js";
 import { ipOf, sha256 } from "./auth.js";
-import { GUESTS_A_DAY } from "./free.js";
+import { GUEST_SHARE, GUESTS_A_DAY } from "./free.js";
 
 // Just enough of the KV API for the worker.
 function kv() {
@@ -32,7 +32,7 @@ function kv() {
 // A and B are signed-in session tokens.
 const A = "a".repeat(43);
 const B = "b".repeat(43);
-const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret", ANTHROPIC_API_KEY: "sk-ours" };
+const env = { KV: kv(), ALLOWED_ORIGINS: "https://site.test", GITHUB_CLIENT_ID: "gh-id", GITHUB_CLIENT_SECRET: "gh-secret" };
 for (const [t, owner] of [[A, "ownerA"], [B, "ownerB"]]) await env.KV.put(`s/${await sha256(t)}`, JSON.stringify({ owner, name: t[0], provider: "github" }));
 const call = (method, path, { token, body, origin, headers } = {}) =>
   worker.fetch(new Request(`https://api.test${path}`, { method, body, redirect: "manual", headers: { ...(body && { "Content-Length": "1000" }), ...(token && { Authorization: `Bearer ${token}` }), ...(origin && { Origin: origin }), ...headers } }), env);
@@ -183,7 +183,7 @@ test("guests share a daily limit on sign-ins and saves; accounts don't, and bad 
   let queue = Promise.resolve();
   env.FREE = { idFromName: (n) => n, get: () => ({ fetch: (url, init) => (queue = queue.then(() => object.fetch(new Request(url, init)))) }) };
   t.after(() => delete env.FREE);
-  const signIn = async (back = "https://site.test/") => (await call("GET", `/auth/guest?return=${back}&nonce=${"n".repeat(32)}`)).headers.get("Location");
+  const signIn = async (back = "https://site.test/", ip = "1.1.1.1") => (await call("GET", `/auth/guest?return=${back}&nonce=${"n".repeat(32)}`, { headers: { "CF-Connecting-IP": ip } })).headers.get("Location");
   const save = async (token, title = "G") => call("POST", "/models", { token, body: form({ title, data: {} }) });
   const used = () => db.get("guests")?.count;
 
@@ -195,7 +195,11 @@ test("guests share a daily limit on sign-ins and saves; accounts don't, and bad 
   assert.equal((await save(A)).status, 201);
   assert.equal(used(), 2);
 
-  db.set("guests", { day: "2027-01-02", count: GUESTS_A_DAY - 1 });
+  for (let i = 0; i < GUEST_SHARE; i++) await signIn(undefined, "6.6.6.6");
+  assert.match(await signIn(undefined, "6.6.6.6"), /login-error/); // one visitor's share is used up
+  assert.match(await signIn(undefined, "7.7.7.7"), /#login=/); // and nobody else's
+
+  db.set("guests", { day: "2027-01-02", count: GUESTS_A_DAY - 1, by: {} });
   const both = await Promise.all([save(guest), save(guest)]);
   assert.deepEqual(both.map((r) => r.status).sort(), [201, 429]); // at once, and still only one gets the last place
   assert.match((await both.find((r) => r.status === 429).json()).error, /GitHub/);
@@ -206,7 +210,10 @@ test("guests share a daily limit on sign-ins and saves; accounts don't, and bad 
 
   t.mock.timers.setTime(Date.parse("2027-01-03T00:00:00Z"));
   assert.match(await signIn(), /#login=/);
-  assert.deepEqual([...db], [["guests", { day: "2027-01-03", count: 1 }]]);
+  assert.equal(used(), 1);
+  env.UPLOADS = { limit: async () => ({ success: false }) };
+  for (const path of ["/auth/me", `/models/${crypto.randomUUID()}`]) assert.equal((await call("DELETE", path, { token: guest })).status, 429);
+  delete env.UPLOADS;
   for (const token of [A, guest]) for (const { id } of await (await call("GET", "/models", { token })).json()) await call("DELETE", `/models/${id}`, { token });
 });
 

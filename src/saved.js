@@ -29,6 +29,8 @@ export const me = async () => (await signedIn()) ? (await call("/auth/me")).json
 
 // Off to Google/GitHub (or just our server, for a guest); they send the browser back here with #login=<token>.
 export function signIn(provider, returnHash = "") {
+  // Already signed in, here or in another tab: a new guest account would replace that one, and there's no way back into a guest's.
+  if (provider === "guest" && localStorage.getItem(SESSION)) return history.replaceState(null, "", location.pathname + returnHash), location.reload();
   const nonce = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
   sessionStorage.setItem(RETURN, returnHash);
   sessionStorage.setItem(NONCE, nonce);

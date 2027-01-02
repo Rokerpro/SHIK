@@ -87,8 +87,12 @@ export function ipOf(req) {
   const [head, tail = []] = v6.split("::").map((s) => s.split(":").filter(Boolean));
   return [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail].slice(0, 4).join(":");
 }
-// Each sign-in writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
-const tooMany = async (req, env) => env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${ipOf(req)}` })).success;
+// Each sign-in and delete writes to KV, and the free plan allows ~1,000 writes a day: limit per IP.
+export const tooMany = async (req, env) => env.UPLOADS && !(await env.UPLOADS.limit({ key: `auth:${ipOf(req)}` })).success;
+
+// Who a guest's free build and daily limit count for (free.js). By account, every new guest would start afresh. Salted with a
+// secret the live site always has, so it can't be turned back into the IP.
+export const visitorOf = async (req, env) => env.GITHUB_CLIENT_SECRET && sha256(`${env.GITHUB_CLIENT_SECRET}:${ipOf(req)}`);
 
 async function start(req, env, provider, guestAllowed) {
   const p = PROVIDERS[provider];
@@ -98,9 +102,8 @@ async function start(req, env, provider, guestAllowed) {
   if (!back) return fail(400, "Bad return address.");
   if (!NONCE.test(nonce)) return fail(400, "Bad sign-in request.");
   if (provider === "guest") {
-    if ((await tooMany(req, env)) || !(await guestAllowed(env))) return redirect(`${back}#login-error=failed&n=${nonce}`, "");
-    // free: who the free build counts for (free.js). Without it, every new guest would get another one. Salted, so it can't be turned back into the IP.
-    const session = { owner: await sha256(`guest:${random()}`), free: env.ANTHROPIC_API_KEY && (await sha256(`${env.ANTHROPIC_API_KEY}:${ipOf(req)}`)), provider, name: "Guest", avatar: null };
+    if ((await tooMany(req, env)) || !(await guestAllowed(req, env))) return redirect(`${back}#login-error=failed&n=${nonce}`, "");
+    const session = { owner: await sha256(`guest:${random()}`), free: await visitorOf(req, env), provider, name: "Guest", avatar: null };
     return redirect(`${back}#login=${await openSession(env, session)}&n=${nonce}`, "");
   }
   if (!id) return fail(503, `${provider} sign-in isn't set up on this server.`);
@@ -174,6 +177,7 @@ export async function authRoute(req, env, [provider, sub], listOf, guestAllowed)
   if (!session) return fail(401, "Please sign in again.");
   if (req.method === "GET" && provider === "me") return json({ name: session.name, avatar: session.avatar, provider: session.provider });
   const leaving = req.method === "DELETE" && provider === "me";
+  if (leaving && (await tooMany(req, env))) return fail(429, "Too many tries, wait a minute.");
   if (leaving) await deleteAccount(env, session.owner, listOf);
   if (leaving || (req.method === "POST" && provider === "logout")) {
     await env.KV.delete(`s/${await sha256(req.headers.get("Authorization").slice(7))}`);

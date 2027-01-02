@@ -156,10 +156,17 @@ await check("free build as a guest", "", DESKTOP, async (page) => {
   await page.click("#free-signin");
   await page.waitForSelector("#account-btn:not([hidden])", { state: "attached" });
   assert.equal(await page.inputValue("#topic"), "laptop");
+  await page.waitForFunction(() => /Press Build/.test(document.getElementById("status").textContent));
   await page.click("#go");
   await opened(page);
   assert.match(await page.title(), /A built model/);
   await page.waitForFunction(() => /your free build/.test(document.getElementById("status").textContent));
+  assert.match(page.url(), /#m\//);
+  page.on("dialog", (d) => d.accept());
+  await page.click("#account-btn");
+  await page.click("#delete-account");
+  await page.waitForFunction(() => !location.hash); // deleted, so its link is gone but the model stays
+  assert.match(await page.title(), /A built model/);
 }, { mode: "simple" });
 await check("sign-in page", "#signin", DESKTOP, (page) => page.waitForSelector('[data-provider="guest"]:not([hidden])'));
 

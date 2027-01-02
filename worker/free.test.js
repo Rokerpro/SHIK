@@ -15,6 +15,7 @@ async function setup(people) {
   let queue = Promise.resolve();
   return {
     ANTHROPIC_API_KEY: "sk-ours",
+    GITHUB_CLIENT_SECRET: "gh-secret",
     KV: { get: async (k) => kv.get(k) ?? null },
     FREE: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => (queue = queue.then(() => object.fetch(new Request(url, init)))) }) },
   };
@@ -50,7 +51,9 @@ test("guests on one IP share one free build", async (t) => {
   env.KV = { get: async (k) => JSON.parse(kv.get(k) ?? "null"), put: async (k, v) => void kv.set(k, v) };
   const guest = async () => (await worker.fetch(new Request(`https://api.test/auth/guest?return=https://site.test/&nonce=${"n".repeat(32)}`), env)).headers.get("Location").match(/login=([\w-]+)/)[1];
   const go = async () => (await worker.fetch(new Request("https://api.test/free/scene/v1/messages", { method: "POST", headers: { Authorization: `Bearer ${await guest()}` }, body: JSON.stringify({ messages: [{ role: "user", content: "a pump" }] }) }), env)).status;
+  assert.equal(await available(env), true);
   assert.deepEqual([await go(), await go()], [200, 403]);
+  assert.equal(await available(env), false); // signed out again: not offered another one
 });
 
 test("a guest from before free builds were on gets none", async (t) => {
