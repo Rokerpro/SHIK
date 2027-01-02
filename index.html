@@ -380,7 +380,7 @@
             <button id="go" class="primary">Build in 3D</button>
           </form>
         </div>
-        <p class="muted small">Building your own topic uses your Anthropic API key.</p>
+        <p class="muted small">Building your own topic uses your Anthropic API key. <span id="free-note" hidden>No key? Sign in and your first build is free, while a few last.</span></p>
       </div>
       <div id="hero-view"><img id="poster" src="./thumbs/engine-exploded.webp" alt="A car engine pulled apart in 3D" width="744" height="831"></div>
     </section>
@@ -535,7 +535,7 @@
       <label class="f">Sketchfab token, optional <input id="sftoken" type="password" autocomplete="off" placeholder="Use real artist-made 3D models"></label>
       <p class="under"><a href="https://sketchfab.com/settings/password" target="_blank" rel="noopener">Get a free token from Sketchfab</a></p>
       <p class="safe"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><span>Encrypted in this browser. Your key goes only to Anthropic, and your token only to Sketchfab. Avoid shared computers. <button type="button" id="forget" class="link">Forget my keys</button></span></p>
-      <div class="actions"><button type="button" id="free">Use free models</button><button id="save" class="primary">Save key</button></div>
+      <div class="actions"><button type="button" id="free-signin" hidden>Sign in for a free build</button><button type="button" id="free">Use free models</button><button id="save" class="primary">Save key</button></div>
     </form>
   </dialog>
 

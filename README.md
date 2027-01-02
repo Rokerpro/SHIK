@@ -82,7 +82,18 @@ npx wrangler deploy -c worker/wrangler.toml
 
 GitHub shows on the sign-in page only once both secrets are set. Sessions last 30 days and are stored encrypted in the browser, like the API key. On first sign-in, models saved under the browser's old sync code move into the account.
 
-Limits: 100 models and 100 MB per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
+### Free builds (temporary, for reviewers)
+
+One free build per account and five in all, on the site owner's Anthropic key (`worker/free.js`). They're off until the key is set, and off again once it's deleted:
+
+```bash
+npx wrangler secret put ANTHROPIC_API_KEY -c worker/wrangler.toml      # on
+npx wrangler secret delete ANTHROPIC_API_KEY -c worker/wrangler.toml   # off
+```
+
+### Limits
+
+100 models and 100 MB per account, 25 MB per model file (KV's value limit, so the library only picks models up to 25 MB), 10 saves a minute per account. The KV free plan also caps the whole site at about 1,000 writes a day (a save is 2-3 writes, a sign-in 1) and 1 GB in total. Allowed site origins are in `worker/wrangler.toml`; `npm run dev:api` swaps in the localhost ones. **Delete account**, in the account menu, removes the account's models and ends all its sessions.
 
 ## Running it in production
 

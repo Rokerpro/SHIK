@@ -10,7 +10,7 @@ import { keepUnsaved, takeUnsaved } from "./unsaved.js";
 import { SCENES, READY, MOTION } from "./scenes/index.js";
 import { REALISTIC } from "./realistic/index.js";
 import { MODELS, loadModel } from "./models.js";
-import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, deleteAccount, finishSignIn } from "./saved.js";
+import { hasBackend, saveModel, getModel, deleteModel, listModels, signedIn, providers, me, signIn, signOut, deleteAccount, finishSignIn, freeLeft, freeServer } from "./saved.js";
 
 sessionStorage.removeItem("shik.retry"); // this script loaded, so index.html can stop retrying
 
@@ -622,7 +622,17 @@ function buildStep(doing, done = doing) {
   $("build-steps").append(li);
 }
 
-async function openSettings() {
+// Tells people who can still get a free build, next to the topic box.
+const showFree = async () => ($("free-note").hidden = !(await freeLeft()));
+$("free-signin").onclick = () => {
+  sessionStorage.setItem(TOPIC, $("topic").value); // still there after signing in
+  $("settings").close();
+  status("");
+  location.hash = "signin";
+};
+
+async function openSettings(offerFree = false) {
+  $("free-signin").hidden = !offerFree;
   [$("key").value, $("sftoken").value] = await Promise.all([getSecret(KEY), getSecret(SKETCHFAB)]).then((v) => v.map((s) => s ?? ""), () => ["", ""]);
   $("model").value = localStorage.getItem(MODEL) ?? "claude-opus-5-6";
   $("save").textContent = $("topic").value.trim() || photo ? "Save key and build" : "Save key";
@@ -700,7 +710,9 @@ $("gen").onsubmit = async (e) => {
   if ((!topic && !photo) || waitForWork() || wouldLose()) return;
   busy = true; // before the first wait, so a quick second press can't pay twice
   const apiKey = await getSecret(KEY).catch(() => null);
-  if (!apiKey) return (busy = false), status("Add your Anthropic API key first.", "err"), openSettings();
+  const left = !apiKey && !photo && (await freeLeft()); // a photo takes an extra step that free builds don't have
+  const free = left ? await freeServer() : null;
+  if (!apiKey && !free) return (busy = false), status(left ? "Sign in for a free build, or add your Anthropic API key." : "Add your Anthropic API key first.", "err"), openSettings(left);
   busy = $("go").disabled = true;
   $("go").textContent = "Building";
   status("");
@@ -721,7 +733,7 @@ $("gen").onsubmit = async (e) => {
       topic = seen;
       $("build-title").textContent = buildingTitle(topic);
     }
-    const sketchfabToken = await getSecret(SKETCHFAB).catch(() => null);
+    const sketchfabToken = free ? null : await getSecret(SKETCHFAB).catch(() => null);
     let real = null;
     if (sketchfabToken) {
       const { libraryScene } = await import("./library.js"); // SDK and loaders load only when needed
@@ -732,12 +744,12 @@ $("gen").onsubmit = async (e) => {
       });
     }
     if (!real) buildStep(sketchfabToken ? "No model shows the inside, so building one" : "Building and naming the parts", "Built and named the parts");
-    const data = real ? real.scene : await ai.generateScene(topic, { apiKey, model, image });
+    const data = real ? real.scene : await ai.generateScene(topic, { apiKey, free, model, image });
     // Realistic mode includes the realistic detail; Simple mode stays cheap and offers it as a button.
     let detail = null;
     if (!real && mode === "realistic") {
       buildStep("Adding chips, screws and materials", "Added realistic detail");
-      detail = await ai.generateDetail(data, { apiKey, model }).catch((err) => (console.error(err), null)); // keep the paid-for diagram; the button can retry
+      detail = await ai.generateDetail(data, { apiKey, free, model }).catch((err) => (console.error(err), null)); // keep the paid-for diagram; the button can retry
     }
     history.replaceState(null, "", location.pathname); // generated scenes have no link
     markChip(null);
@@ -745,18 +757,19 @@ $("gen").onsubmit = async (e) => {
     if (real) show(data, null, real), (built = g);
     else showBuilt(g, buildDetail);
     if (image) (photo = null), ($("photo").value = ""), $("photo-btn").classList.remove("on");
-    let note = real || sketchfabToken ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
+    let note = real || sketchfabToken || free ? "" : "Tip: add a free Sketchfab token under API key to get real 3D models instead of diagrams.";
     const at = shown;
     note = (await saveBuilt(g)) || note;
     if (g.id && at === shown) history.replaceState(null, "", `#m/${g.id}`); // the share link
     if (!real && !detail && mode === "realistic") note = `Couldn't add the realistic detail: press Add realistic detail to retry. ${note}`;
-    status(`${costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
+    status(`${free ? "That was your free build. Add an API key to build more." : costNote(ai.spend.usd)} ${note}`, note.startsWith("Couldn't") ? "err" : "");
   } catch (err) {
     console.error(err);
     if (document.body.dataset.view === "building") from === "landing" ? openLanding() : view(from);
     if (from === "app" && scene) $("models-label").textContent = sceneKey ? document.querySelector(`#examples [data-scene="${sceneKey}"]`).textContent.trim() : scene.title;
     status(err.message, "err");
   } finally {
+    if (free) showFree();
     busy = $("go").disabled = false;
     $("go").textContent = "Build in 3D";
   }
@@ -1097,6 +1110,7 @@ addEventListener("hashchange", fromHash);
   else if (back) status(kept?.id ? "Signed in, and your model is saved to your account." : "Signed in. Your models are saved to your account.");
   renderAccount();
   renderSaved();
+  showFree();
   if (hasBackend) {
     const on = await providers().catch((e) => {
       console.error(e);

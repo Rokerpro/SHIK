@@ -6,10 +6,13 @@
 //   GET    /models/:id/glb  public -> the downloaded 3D file
 //   DELETE /models/:id      (session) owner only
 //   /auth/...               sign in, sign out, claim old sync-code models: see auth.js
+//   /free/...               a few free builds on our own key: see free.js
 // KV keys: m/<id>.json (meta + owner), m/<id>.glb, u/<owner> (the owner's list as JSON, [{ id, title, bytes }]: a read, not a KV list,
 // because the free plan allows only 1,000 lists a day).
 
 import { authRoute, sessionOf } from "./auth.js";
+import { freeRoute } from "./free.js";
+export { FreeBuilds } from "./free.js";
 
 export const LIMITS = { meta: 1e6, glb: 25e6, perOwner: 100, bytesPerOwner: 100e6 }; // KV values max out at 25 MiB, and the free plan holds 1 GB for everyone
 const ID = /^[0-9a-f-]{36}$/;
@@ -80,7 +83,8 @@ async function remove(env, owner, id) {
 }
 
 async function route(req, env) {
-  const [, root, id, sub] = new URL(req.url).pathname.split("/");
+  const [, root, id, sub, ...rest] = new URL(req.url).pathname.split("/");
+  if (root === "free") return freeRoute(req, env, [id, sub, ...rest]);
   if (root === "auth") return authRoute(req, env, [id, sub], listOf);
   if (root !== "models" || (id && !ID.test(id)) || (sub && sub !== "glb")) return fail(404, "Not found.");
 

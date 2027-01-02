@@ -76,6 +76,10 @@ export async function deleteAccount() {
   await forget();
 }
 
+// --- The free build (worker/free.js) ---
+export const freeLeft = async () => hasBackend && (await call("/free").then((r) => r.json(), () => ({}))).available === true;
+export const freeServer = async () => (await signedIn()) ? { baseURL: new URL(`${API}/free`, location.href).href, authToken: token } : null;
+
 // --- Models ---
 export async function saveModel({ glb, ...meta }) {
   const body = new FormData();

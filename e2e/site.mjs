@@ -34,6 +34,10 @@ function answer(route) {
   const { host, pathname } = new URL(route.request().url());
   if (host === "api.anthropic.com") return claude(route);
   if (host !== "shik.test") return route.abort();
+  if (pathname === "/free") return route.fulfill({ json: { available: true } });
+  if (pathname === "/free/scene/v1/messages") return claude(route);
+  if (pathname === "/auth/me") return route.fulfill({ json: { name: "Reviewer", avatar: null, provider: "github" } });
+  if (pathname === "/models") return route.fulfill({ json: route.request().method() === "POST" ? { id: "00000000-0000-0000-0000-000000000001" } : [] });
   if (pathname === "/auth/providers") return route.fulfill({ json: ["github"] });
   const file = `dist${pathname === "/" ? "/index.html" : pathname}`;
   if (!existsSync(file)) return route.fulfill({ status: 404, json: { error: "Not found." } });
@@ -141,6 +145,24 @@ await check("build", "", DESKTOP, async (page) => {
   await page.click("#go");
   await opened(page);
   assert.match(await page.title(), /A built model/);
+}, { mode: "simple" });
+await check("free build, signed out", "", DESKTOP, async (page) => {
+  await landing(page);
+  await page.waitForSelector("#free-note:not([hidden])");
+  await page.fill("#topic", "laptop");
+  await page.click("#go");
+  await page.click("#free-signin");
+  await page.waitForFunction(() => document.body.dataset.view === "auth");
+}, { mode: "simple" });
+await check("free build, signed in", "", DESKTOP, async (page) => {
+  await page.evaluate(() => localStorage.setItem("shik.session", "s".repeat(43)));
+  await page.reload();
+  await landing(page);
+  await page.fill("#topic", "laptop");
+  await page.click("#go");
+  await opened(page);
+  assert.match(await page.title(), /A built model/);
+  await page.waitForFunction(() => /your free build/.test(document.getElementById("status").textContent));
 }, { mode: "simple" });
 
 await browser.close();

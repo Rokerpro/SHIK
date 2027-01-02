@@ -70,9 +70,8 @@ export function cost(model, u) {
   return (i * (u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0)) + r * (u.cache_read_input_tokens ?? 0) + o * u.output_tokens) / 1e6;
 }
 
-// One structured-output call to Claude with the user's own key. Returns the parsed object.
-export async function askClaude({ apiKey, model, system, content, schema, maxTokens = 16000, effort = "medium" }) {
-  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true }); // BYO key: lives only in this browser
+// The request for one structured answer. The Worker builds the same one for free builds (worker/free.js).
+export function paramsFor({ model, system, content, schema, maxTokens = 16000, effort = "medium" }) {
   const params = {
     model,
     max_tokens: maxTokens,
@@ -81,11 +80,21 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
     messages: [{ role: "user", content }],
   };
   if (model !== "claude-haiku-5-5") Object.assign(params, { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }); // Haiku has no server-side fallback
+  return params;
+}
+
+// One structured-output call to Claude with the user's own key. Returns the parsed object.
+// free: { baseURL, authToken } sends it through our server instead, as the `step` of a free build.
+export async function askClaude({ apiKey, free, step, ...request }) {
+  const { model } = request;
+  const client = new Anthropic({ ...(free ? { apiKey: null, authToken: free.authToken, baseURL: `${free.baseURL}/${step}`, maxRetries: 0 } : { apiKey }), dangerouslyAllowBrowser: true }); // BYO key: lives only in this browser
+  const params = paramsFor(request);
 
   let res;
   try {
     res = await client.beta.messages.stream(params).finalMessage(); // streamed: the SDK refuses long requests otherwise
   } catch (e) {
+    if (free && e instanceof Anthropic.APIError && e.status) throw new Error(e.error?.error?.message || "The free build failed. Try again later.");
     if (e instanceof Anthropic.AuthenticationError) throw new Error("That API key was rejected. Check it under API key.");
     if (e instanceof Anthropic.PermissionDeniedError) throw new Error("This key can't use that model.");
     if (e instanceof Anthropic.RateLimitError) throw new Error("Rate limited by Anthropic. Wait a moment and retry.");
@@ -102,9 +111,9 @@ export async function askClaude({ apiKey, model, system, content, schema, maxTok
 }
 
 // image: optional { type: "image", source } block, e.g. a photo of a textbook diagram to follow.
-export async function generateScene(topic, { apiKey, model, image = null }) {
+export async function generateScene(topic, { apiKey, free, model, image = null }) {
   const text = `Build a 3D explainer for: ${topic}${image ? "\nThe photo shows a diagram or picture of it: follow its parts, labels and layout where you can." : ""}`;
-  return sanitizeScene(await askClaude({ apiKey, model, system: SYSTEM, schema: Scene, maxTokens: 24000, content: image ? [image, { type: "text", text }] : text }));
+  return sanitizeScene(await askClaude({ apiKey, free, step: "scene", model, ...STEPS.scene, content: image ? [image, { type: "text", text }] : text }));
 }
 
 // A scene may come from someone else's share link, so its text could try to give Claude orders.
@@ -207,18 +216,24 @@ material: steel, dark-steel, aluminum, cast-aluminum, cast-iron, copper, brass, 
 Parts marked turns: true spin around as the model runs: give them something that shows it (spokes, bolts, teeth, a keyway), but nothing that would hit a neighbor on the way around.
 Cover every part id you're given, in the same order.`;
 
+// The two steps of a build.
+export const STEPS = {
+  scene: { system: SYSTEM, schema: Scene, maxTokens: 24000 },
+  detail: { system: `${DETAIL_SYSTEM}\n${UNTRUSTED}`, schema: Detail, maxTokens: 48000 }, // 30 parts of up to 10 shapes each
+};
+
 // only: ids of the parts to do, when the others already have their detail.
-export async function generateDetail(scene, { apiKey, model, only = null }) {
+export async function generateDetail(scene, { apiKey, free, model, only = null }) {
   const turning = new Set((scene.motion ?? []).flatMap((m) => (m.kind === "spin" ? m.parts : [])));
   const parts = scene.parts.map(({ id, name, shape, size, position, rotation, color, opacity }) => ({ id, name, shape, size, position, rotation, color, opacity, ...(turning.has(id) && { turns: true }) }));
   const todo = only ? parts.filter((p) => only.includes(p.id)) : parts;
   const done = parts.filter((p) => !todo.includes(p));
   const raw = await askClaude({
     apiKey,
+    free,
+    step: "detail",
     model,
-    system: `${DETAIL_SYSTEM}\n${UNTRUSTED}`,
-    schema: Detail,
-    maxTokens: 48000, // 30 parts of up to 10 shapes each
+    ...STEPS.detail,
     content: `${asData({ title: scene.title, parts: todo })}${done.length ? `\n\nTheir neighbors, already detailed. Don't return these:\n${asData({ parts: done })}` : ""}`,
   });
   return sanitizeDetail(raw, new Set(todo.map((p) => p.id)));

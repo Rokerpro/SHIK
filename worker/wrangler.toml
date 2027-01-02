@@ -13,7 +13,7 @@ ALLOWED_ORIGINS = "https://shik.roneshmhr123.workers.dev"
 [assets]
 not_found_handling = "404-page"
 directory = "../dist"
-run_worker_first = ["/models", "/models/*", "/auth/*"]
+run_worker_first = ["/models", "/models/*", "/auth/*", "/free", "/free/*"]
 
 # Requests and errors are kept for a few days: dashboard > Workers > shik > Observability.
 [observability]
@@ -22,6 +22,15 @@ enabled = true
 [[kv_namespaces]]
 binding = "KV"
 id = "07f5265bf44b4bf4af9246344589b70e"
+
+# Counts the free builds (free.js).
+[[durable_objects.bindings]]
+name = "FREE"
+class_name = "FreeBuilds"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FreeBuilds"]
 
 # Saves per account, and sign-ins per visitor IP.
 [[ratelimits]]
