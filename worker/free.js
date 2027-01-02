@@ -13,6 +13,8 @@ const MODEL = "claude-opus-5-6";
 const MAX_TEXT = { scene: 1000, detail: 100000 };
 
 // Keeps the count. One object handles everyone, a request at a time, so builds started together can't pass the limit (KV can't do that).
+// A step is "-pending" until Claude accepts it, and nothing else can start meanwhile: otherwise a detail started during a
+// scene that then fails would run without being counted.
 // Storage: total, and b/<owner> = the last step that account started. These stay when an account is deleted, or deleting
 // it and signing up again would give another free build.
 export class FreeBuilds {
@@ -20,17 +22,20 @@ export class FreeBuilds {
     this.db = state.storage;
   }
   async fetch(req) {
-    const { owner, step, undo } = await req.json();
+    const { owner, step, end } = await req.json();
+    const key = `b/${owner}`;
     const total = (await this.db.get("total")) ?? 0;
-    const last = owner && (await this.db.get(`b/${owner}`));
+    const last = owner && (await this.db.get(key));
     if (!step) return Response.json(!last && total < TOTAL);
-    if (undo) {
-      if (step === "scene") await Promise.all([this.db.delete(`b/${owner}`), this.db.put("total", total - 1)]);
-      else await this.db.put(`b/${owner}`, "scene");
+    if (end) {
+      if (last !== `${step}-pending`) return Response.json(false);
+      if (end === "done") await this.db.put(key, step);
+      else if (step === "detail") await this.db.put(key, "scene");
+      else await Promise.all([this.db.delete(key), this.db.put("total", total - 1)]);
       return Response.json(true);
     }
     if (step === "scene" ? last || total >= TOTAL : last !== "scene") return Response.json(false);
-    await Promise.all([this.db.put(`b/${owner}`, step), step === "scene" && this.db.put("total", total + 1)]);
+    await Promise.all([this.db.put(key, `${step}-pending`), step === "scene" && this.db.put("total", total + 1)]);
     return Response.json(true);
   }
 }
@@ -45,17 +50,19 @@ export async function freeRoute(req, env, [step, ...rest]) {
   if (req.method !== "POST" || !Object.hasOwn(STEPS, step) || rest.join("/") !== "v1/messages") return fail(404, "Not found.");
   if (!on) return fail(403, "Free builds are over. Add your own API key to build.");
   if (!owner) return fail(401, "Please sign in again to use your free build.");
+  if (env.UPLOADS && !(await env.UPLOADS.limit({ key: `free:${owner}` })).success) return fail(429, "Too many tries, wait a minute.");
   const content = (await req.json().catch(() => null))?.messages?.[0]?.content;
-  if (typeof content !== "string" || !content.trim() || content.length > MAX_TEXT[step]) return fail(400, "That topic is too long for a free build.");
+  if (typeof content !== "string" || !content.trim() || !content.isWellFormed() || content.length > MAX_TEXT[step]) return fail(400, "That topic doesn't work for a free build. Try a shorter one.");
   if (!(await ask(env, { owner, step }))) return fail(403, "No free build left. Add your own API key to build more.");
 
   try {
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
     const res = await client.beta.messages.create({ ...paramsFor({ model: MODEL, ...STEPS[step], content }), stream: true }).asResponse();
+    await ask(env, { owner, step, end: "done" });
     return new Response(res.body, { headers: { "Content-Type": "text/event-stream" } });
   } catch (e) {
     console.error("free build failed", e); // for us only: it can mention our account
-    await ask(env, { owner, step, undo: true }); // nothing was built, so it doesn't count
+    await ask(env, { owner, step, end: "undo" }); // nothing was built, so it doesn't count
     return fail(502, "The free build isn't working right now. Try again later, or add your own API key.");
   }
 }

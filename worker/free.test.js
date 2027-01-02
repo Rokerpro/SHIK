@@ -43,6 +43,22 @@ test("one free build per account: the scene once, then its detail once", async (
   assert.equal(sent.length, 2);
 });
 
+test("a detail can't slip in while its scene is pending, so a failed scene gives nothing away", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let refuse;
+  let sent = 0;
+  t.mock.method(globalThis, "fetch", () => (sent++, new Promise((resolve) => (refuse = () => resolve(Response.json({}, { status: 400 }))))));
+  const env = await setup(["a"]);
+  const scene = build(env, "a");
+  while (!refuse) await new Promise(setImmediate);
+  assert.equal((await build(env, "a", "detail")).status, 403);
+  refuse();
+  assert.equal((await scene).status, 502);
+  assert.equal((await build(env, "a", "detail")).status, 403);
+  assert.equal(sent, 1);
+  assert.equal((await build(env, "a", "scene", "bad \ud800")).status, 400);
+});
+
 test(`${TOTAL} free builds in all, even when everyone starts at once`, async (t) => {
   const sent = anthropic(t);
   const people = [..."abcdefgh"];
